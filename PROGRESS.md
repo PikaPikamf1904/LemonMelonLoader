@@ -25,7 +25,8 @@ on an Android device.
 1. `7355110` Restore reproducible builds and trim per-frame loader overhead
 2. `da3d422` Add MelonLoader.Performance library, tests, benchmark and example mod
 3. `b3c8198` Move to Unity 6-capable Il2CppInterop and metadata v39 Cpp2IL
-4. Docs + MonoMod build fix (this commit)
+4. `13e17e4` Add project docs and build MonoMod with its pinned SDK
+5. Benchmark results and BENCHMARKS.md (final host run, 2026-12-19)
 
 ## Open blockers
 
