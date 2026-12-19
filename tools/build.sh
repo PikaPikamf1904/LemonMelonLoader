@@ -41,5 +41,7 @@ CARGO_FLAGS=()
 [ "$CONFIG" = "Release" ] && CARGO_FLAGS+=(--release)
 cargo ndk -t arm64-v8a -o ./jniLibs build "${CARGO_FLAGS[@]}"
 
+"$ROOT/tools/build-dobby.sh" "$ROOT/jniLibs/arm64-v8a"
 "$ROOT/tools/verify-android-elf.sh" jniLibs/arm64-v8a/*.so
+"$ROOT/tools/check-so-deps.sh" jniLibs/arm64-v8a/*.so
 echo "== done: Output/$CONFIG and jniLibs/arm64-v8a"

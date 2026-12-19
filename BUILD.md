@@ -29,7 +29,8 @@ tools/test.sh --full        # full 1k..50k benchmark, writes Performance/Benchma
 
 | Path | Content |
 |---|---|
-| `jniLibs/arm64-v8a/libBootstrap.so`, `libmain.so` | Native loader (needs `libdobby.so` at runtime, from the installer/APK, not built here) |
+| `jniLibs/arm64-v8a/libBootstrap.so`, `libmain.so` | Native loader |
+| `jniLibs/arm64-v8a/libdobby.so` | Dobby `b0176de`, rebuilt from source by `tools/build-dobby.sh` with 16 KB alignment (the prebuilt in `dobby-sys` is 4 KB). Exports identical to the prebuilt. |
 | `Output/Release/MelonLoader/net8/` | `MelonLoader.dll` and dependencies |
 | `Output/Release/MelonLoader/Dependencies/...` | Il2Cpp support module, Il2CppAssemblyGenerator |
 | `Output/Release/MelonLoader/Performance/MelonLoader.Performance.dll` | Performance library |

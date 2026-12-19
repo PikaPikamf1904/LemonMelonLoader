@@ -45,7 +45,10 @@ TrevTV/Ferrex `mono-thread-checking`), `jni 0.21.1`, `ndk 0.9.0`.
 | `openssl/libssl.so`, `libcrypto.so` | OpenSSL for Android | 64 KB-aligned (OK) |
 | `net6/*.dll` | Newtonsoft.Json, Il2Cpp AssetBundle/ImageConversion managers | |
 
-`libdobby.so` (NEEDED by `libBootstrap.so`) is not in this repository; it comes from the installer.
+`libdobby.so` (NEEDED by `libBootstrap.so`): `dobby-sys` links against a prebuilt `dobby_libraries/android/arm64/libdobby.so`
+(version string `Dobby-20230329-b0176de`, 4 KB-aligned). `tools/build-dobby.sh` rebuilds jmpews/Dobby at `b0176de`
+with NDK r28c and `-z max-page-size=16384`; the result has the same exported symbols, NEEDED list and SONAME, and is
+what gets packaged. `tools/check-so-deps.sh` confirms every NEEDED entry of the packaged `.so` set resolves.
 
 ## Tools used (exact versions)
 

@@ -32,6 +32,5 @@ on an Android device.
 
 - .NET 8 runtime (`BaseLibs/dotnet_fixed_gc/libcoreclr.so`) is 4 KB-aligned; .NET 8 is out of support. Needs a
   .NET 10 port of Lemon's Mono patches (HANDOFF.md).
-- `libdobby.so` is not in the repo; the Rust build links against it but packaging needs a 16 KB-aligned copy.
 - Preload project does not build on Linux (ResGen); not needed for Android.
 - No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.
