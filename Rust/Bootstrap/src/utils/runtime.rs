@@ -37,7 +37,7 @@ pub fn get_mono_library() -> Result<&'static Mono, DynErr> {
     unsafe {
         if MONO_LIB.is_none() {
             // mono is statically linked for linux-bionic's coreclr
-            let dotnet_path = paths::get_dotnet_path()?.join("shared/Microsoft.NETCore.App/8.0.6/libcoreclr.so");
+            let dotnet_path = crate::utils::dotnet_version::select(&paths::get_dotnet_path()?, "shared/Microsoft.NETCore.App")?.join("libcoreclr.so");
             MONO_LIB = Some(unity_rs::mono::Mono::new(dotnet_path)?)
         }
 

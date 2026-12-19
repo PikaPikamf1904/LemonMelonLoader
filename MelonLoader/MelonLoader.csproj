@@ -9,6 +9,8 @@
 		<DocumentationFile>$(OutputPath)$(TargetFramework)\MelonLoader.xml</DocumentationFile>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<EnableDynamicLoading>true</EnableDynamicLoading>
+		<!-- Let hostfxr pick the newest installed runtime (8.0.x or 10.0.x on Android). -->
+		<RollForward Condition="'$(TargetFramework)' == 'net8'">LatestMajor</RollForward>
 		<DebugType>embedded</DebugType>
 		
 		<Version>0.6.6</Version>
