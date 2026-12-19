@@ -50,6 +50,14 @@ TrevTV/Ferrex `mono-thread-checking`), `jni 0.21.1`, `ndk 0.9.0`.
 with NDK r28c and `-z max-page-size=16384`; the result has the same exported symbols, NEEDED list and SONAME, and is
 what gets packaged. `tools/check-so-deps.sh` confirms every NEEDED entry of the packaged `.so` set resolves.
 
+## .NET 10 runtime (built, not in the repo)
+
+| Input | Version | Notes |
+|---|---|---|
+| dotnet/runtime source | `v10.0.16` (`e90aefe`) | Cloned by `tools/build-runtime.sh`; SDK 10.0.115 and Arcade from its `global.json`. |
+| `Runtime/patches/0001-lemon-il2cpp-signal-multiplexing.patch` | LemonLoader/runtime `il2cpp-patch` (`7a02b86`, `18eef9f`) | Applies to v10.0.16 with line offsets only. MIT (dotnet/runtime). |
+| `Microsoft.NETCore.App.Runtime.linux-bionic-arm64` | 10.0.16 (nuget.org) | Managed libraries, CoreLib, hostfxr, hostpolicy, `libSystem.*.so`. |
+
 ## Tools used (exact versions)
 
 | Tool | Version |

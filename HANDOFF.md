@@ -5,35 +5,32 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
 ## State
 
 - Fresh clone + `tools/build.sh Release` builds: submodules, MonoMod, MelonLoader (net35/net8), NativeHost, Il2Cpp
-  support module, Il2CppAssemblyGenerator, Performance library, example mod, and both arm64 native libs, which pass the
-  16 KB check. Tests: 44/44 pass (`tools/test.sh`).
+  support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
+  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: 44/44 pass (`tools/test.sh`).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
   6.4 fixes). **Built only, not run against a game.**
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
-## Top blocker: the .NET runtime (16 KB pages and .NET 8 EOL)
+## .NET 10 runtime (done on the host, unverified on a device)
 
-Measured: Lemon's `libcoreclr.so` and every stock .NET 8 linux-bionic-arm64 runtime library (8.0.6 and final 8.0.34)
-have 4 KB PT_LOAD alignment. The stock **10.0.16** linux-bionic-arm64 pack is 16 KB-aligned throughout.
-
-What a .NET 10 port needs (from diffing Lemon's build against stock 8.0.6):
-1. Mono source patches re-applied to .NET 10's Mono:
-   - exports `mono_melonloader_thread_suspend_reload`, `mono_melonloader_set_thread_checker` (used by
-     `Rust/Bootstrap/src/base_assembly/dotnet.rs` and `hooks/invoke_hook/il2cpp.rs`);
-   - ~90 `m_class_*` accessors exported (MONO_API) that stock does not export;
-   - the GC fix (credited to SirCoolness in README). The patch source is **not** in this repository; only patched
-     binaries (`libmonosgen-2.0.a` and components differ from stock). Find the original runtime fork/patch first.
-2. Build linux-bionic-arm64 Mono runtime from dotnet/runtime `release/10.0` with the patches. A 16 KB link is the
-   default for .NET 10.
-3. Replace hard-coded `8.0.6` in `base_assembly/dotnet.rs` (hostfxr path) and `utils/runtime.rs` (libcoreclr path),
-   retarget `MelonLoader.NativeHost`/net8 projects to net10, update the runtimeconfig and the installer.
-4. Verify on a 16 KB device or emulator image (Android 15+ "16 KB page size" system images).
-
-Relink experiment (scratch, not committed): linking Lemon's `libmonosgen-2.0.a` + real component archives with NDK
-r26d and `-z max-page-size=16384` reproduces the original's exact 1,422 dynamic exports, but omits the statically
-linked System.Globalization.Native objects (36 `GlobalizationNative_*` plus ICU pointer shims), which no published
-pack ships as an archive. Since `libhostfxr`/`libhostpolicy`/`libSystem.*` are also 4 KB-aligned in every .NET 8 pack,
-a relinked `libcoreclr.so` alone would not make .NET 8 load on 16 KB devices. Not pursued further.
+- The Lemon runtime patch is public: LemonLoader/runtime, branch `il2cpp-patch`, two commits on top of v8.0.6
+  (`7a02b86`, `18eef9f`). It is **one** change: Mono's suspend/restart signal handlers are multiplexed with the
+  previous handlers, so IL2CPP's Boehm GC (same signals) still works, plus the two `mono_melonloader_*` exports.
+  This is the "GC fix". The ~90 extra `m_class_*`/`mono_md5_*` exports in Lemon's 8.0.6 binary aren't in the
+  patch, and nothing in this repo, unity-rs or the managed code imports them, so they were not carried over.
+- `Runtime/patches/0001-*.patch` applies unchanged to dotnet/runtime **v10.0.16**. `tools/build-runtime.sh` builds
+  `mono.runtime` for linux-bionic-arm64 (about 2 minutes on 4 vCPUs) and assembles `Output/Android/dotnet/`
+  (30 MB) from the stock 10.0.16 pack with the patched `libcoreclr.so`. Checks it runs: every `.so` is 16 KB-aligned,
+  every NEEDED entry resolves, and the exports equal stock plus the two Lemon functions. .NET 10 ships globalization
+  as its own `libSystem.Globalization.Native.so`, which is why the .NET 8 relink gap doesn't apply.
+- Bootstrap: picks the newest `host/fxr/<v>` and `shared/Microsoft.NETCore.App/<v>` (`utils/dotnet_version.rs`;
+  `MELONLOADER_DOTNET_VERSION` pins one), so it loads either an 8.0.6 or a 10.0.16 layout. MelonLoader's net8
+  runtimeconfig now has `rollForward: LatestMajor`, so net8 assemblies run on 10.0.16. Nothing was retargeted to net10.
+- Not done: the installer (LemonLoader/MelonLoaderInstaller, a separate repo) must ship `Output/Android/dotnet` plus
+  `BaseLibs/openssl` (16 KB-aligned already) instead of the 8.0.6 bundle. The independent review of the patch
+  (AGENT_USAGE.md) lists signal-handler issues inherited from the original; they were not changed, so behaviour
+  matches the 8.0.6 runtime that is known to work.
+- Unverified: actual startup on Android, the IL2CPP/Mono GC interplay on .NET 10, and 16 KB devices.
 
 ## Next steps, in order
 
@@ -42,7 +39,9 @@ a relinked `libcoreclr.so` alone would not make .NET 8 load on 16 KB devices. No
    `--melonloader.legacyframecallbacks`.
 2. Same against a Unity 6000.3 build (metadata v39) to validate the Cpp2IL/Il2CppInterop bump. If it regresses older
    Unity versions, the previous pins are listed in DEPENDENCIES.md.
-3. .NET 10 runtime port (above).
+3. Run the .NET 10 layout on a 16 KB device or emulator image (Android 15+ "16 KB page size" images): push
+   `Output/Android/dotnet` and the jniLibs set, confirm `mono_melonloader_set_thread_checker` logs and a GC during
+   gameplay does not hang.
 4. OnGUI component split (AUDIT_REPORT #11); runtime_invoke detour allocation (#12).
 5. Restore CI (workflows were deleted upstream in this fork): run `tools/build.sh` + `tools/test.sh`.
 

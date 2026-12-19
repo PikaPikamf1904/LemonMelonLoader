@@ -9,7 +9,7 @@ on an Android device.
 | 1. Audit + upstream/Unity 6/NDK/16 KB research | Done | AUDIT_REPORT.md (18 ranked findings), COMPATIBILITY.md |
 | 2. Reproducible baseline build | Done | Pinned submodules, Rust toolchain, Cargo.lock; `tools/build.sh` from a fresh clone (BUILD.md) |
 | 3. Performance architecture | Done | `Performance/MelonLoader.Performance` (ARCHITECTURE.md) |
-| 4a. ARM64 build + 16 KB check | Done for loader `.so`; **blocked** for the .NET 8 runtime | `tools/verify-android-elf.sh` |
+| 4a. ARM64 build + 16 KB check | Done for loader, Dobby and the .NET 10 runtime layout | `tools/verify-android-elf.sh`, `tools/check-so-deps.sh` |
 | 4b. Unity 6 interop | Done (dependency level) | Il2CppInterop `8aee6ca`, Cpp2IL `558ddd9` (metadata v39) |
 | 4c. Diagnostics | Done | FrameTimeTracker, CpuUsageSampler, GcMonitor, ProfileMarker |
 | 4d. Allocation / runtime overhead in loader | Done | Callback filter, cached Transform, 4 KB log buffer |
@@ -26,11 +26,19 @@ on an Android device.
 2. `da3d422` Add MelonLoader.Performance library, tests, benchmark and example mod
 3. `b3c8198` Move to Unity 6-capable Il2CppInterop and metadata v39 Cpp2IL
 4. `13e17e4` Add project docs and build MonoMod with its pinned SDK
-5. Benchmark results and BENCHMARKS.md (final host run, 2026-12-19)
+5. `fc1be34` Record final host benchmark run and add BENCHMARKS.md
+
+Phase 2:
+
+6. `9866772` Add native dependency checker and record Freebuff worker setup
+7. `afea5d5` Build libdobby.so from source with 16 KB alignment
+8. `f25b64c` Port LemonLoader's Mono patch to .NET 10 and build a 16 KB-aligned runtime
+9. Docs update (this commit)
 
 ## Open blockers
 
-- .NET 8 runtime (`BaseLibs/dotnet_fixed_gc/libcoreclr.so`) is 4 KB-aligned; .NET 8 is out of support. Needs a
-  .NET 10 port of Lemon's Mono patches (HANDOFF.md).
+- The .NET 10 runtime layout builds and passes the static checks, but nobody has started it on Android, and the
+  installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
+- No authorized Unity test APK exists yet; no Android device or emulator is available in this container.
 - Preload project does not build on Linux (ResGen); not needed for Android.
 - No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.

@@ -18,12 +18,17 @@ Set `DOTNET_ROOT` to the SDK folder. Without it MonoMod's IL patcher apphost can
 
 ```bash
 export ANDROID_NDK_HOME=$HOME/android/android-ndk-r28c DOTNET_ROOT=$HOME/.dotnet
-tools/build.sh Release      # submodules, MonoMod, managed projects, arm64 native libs, ELF check
+tools/build.sh Release      # submodules, MonoMod, managed projects, arm64 native libs + Dobby, ELF/NEEDED checks
+tools/build-runtime.sh      # patched .NET 10.0.16 Mono runtime -> Output/Android/dotnet (about 2 min after first clone)
 tools/test.sh               # 44 host tests + quick benchmark equivalence check
 tools/test.sh --full        # full 1k..50k benchmark, writes Performance/Benchmarks/results/host-results.md
 ```
 
-`tools/build.sh` exits non-zero if `tools/verify-android-elf.sh` finds a non-AArch64 or non-16 KB-aligned library.
+`tools/build.sh` exits non-zero if `tools/verify-android-elf.sh` finds a non-AArch64 or non-16 KB-aligned library, or
+`tools/check-so-deps.sh` finds a NEEDED library that is neither an NDK system library nor packaged alongside.
+`tools/build-runtime.sh` clones dotnet/runtime v10.0.16 (blobless, ~1.2 GB) into `.build/`, applies
+`Runtime/patches/*.patch`, builds the `mono.runtime` subset with the repo's own SDK (it unsets `DOTNET_ROOT`), and
+combines the result with the stock `Microsoft.NETCore.App.Runtime.linux-bionic-arm64` pack from nuget.org.
 
 ## Outputs
 
