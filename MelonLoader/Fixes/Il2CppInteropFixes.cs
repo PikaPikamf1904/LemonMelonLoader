@@ -394,13 +394,13 @@ namespace MelonLoader.Fixes
         {
             if ((__instance == null)
                 || (__0 == null)
-                || (__0.Module == null)
-                || (__0.Module.Assembly == null)
+                || (__0.DeclaringModule == null)
+                || (__0.DeclaringModule.Assembly == null)
                 || !_assemblyLookup.TryGetValue(__instance, out Dictionary<string, AssemblyRewriteContext> contexts)
                 || (contexts == null))
                 return true;
 
-            string assemblyName = __0.Module.Assembly.Name;
+            string assemblyName = __0.DeclaringModule.Assembly.Name;
             if (string.IsNullOrEmpty(assemblyName)) 
                 return false;
 

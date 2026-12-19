@@ -10,6 +10,8 @@
 		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
 		<PackageReference Include="xunit" Version="2.9.2" />
 		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+		<!-- Same version as MelonLoader.csproj; needed to name AsmResolver types in patch-target tests. -->
+		<PackageReference Include="AsmResolver.DotNet" Version="6.0.0-beta.5" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\MelonLoader.Performance\MelonLoader.Performance.csproj" />
