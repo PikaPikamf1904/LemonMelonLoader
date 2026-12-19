@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net8</TargetFramework>
+		<LangVersion>Latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<RootNamespace>MelonLoader.Performance</RootNamespace>
+		<AssemblyName>MelonLoader.Performance</AssemblyName>
+		<Version>0.1.0</Version>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<NoWarn>$(NoWarn);CS1591</NoWarn>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<DebugType>embedded</DebugType>
+		<OutputPath>$(SolutionDir)Output\$(Configuration)\MelonLoader\Performance\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<Description>Low-overhead diagnostics, memory and simulation utilities for LemonLoader mods. No dependency on MelonLoader itself.</Description>
+		<Copyright>Apache-2.0; part of LemonLoader (MelonLoader fork)</Copyright>
+	</PropertyGroup>
+</Project>

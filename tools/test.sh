@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Host-side verification: unit/regression tests + quick benchmark equivalence check.
+# Usage: tools/test.sh [--full]   (--full runs the whole 1k..50k benchmark and writes results)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+: "${DOTNET_ROOT:=$HOME/.dotnet}"
+export DOTNET_ROOT PATH="$DOTNET_ROOT:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+dotnet test Performance/MelonLoader.Performance.Tests -c Release -p:SolutionDir="$ROOT/"
+dotnet build Performance/Benchmarks/LemonBench -c Release -p:SolutionDir="$ROOT/"
+BENCH=Performance/Benchmarks/LemonBench/bin/Release/net8.0/LemonBench
+if [ "${1:-}" = "--full" ]; then
+  mkdir -p Performance/Benchmarks/results
+  "$BENCH" --sustained-seconds 60 --micro --out Performance/Benchmarks/results/host-results.md
+else
+  # Exit code 2 means baseline and optimized simulations diverged.
+  "$BENCH" --agents 1000,5000 --frames-scale 0.25
+fi

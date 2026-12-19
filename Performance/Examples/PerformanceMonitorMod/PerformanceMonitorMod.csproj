@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net8</TargetFramework>
+		<LangVersion>Latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<OutputPath>$(SolutionDir)Output\$(Configuration)\Examples\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<DebugType>embedded</DebugType>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\MelonLoader.Performance\MelonLoader.Performance.csproj" />
+		<ProjectReference Include="..\..\..\MelonLoader\MelonLoader.csproj" SetTargetFramework="TargetFramework=net8" Private="false" />
+		<ProjectReference Include="..\..\..\External\JNISharp\JNISharp\JNISharp.csproj" Private="false" />
+	</ItemGroup>
+</Project>
