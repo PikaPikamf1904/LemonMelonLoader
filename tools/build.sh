@@ -15,9 +15,15 @@ echo "== submodules"
 git submodule update --init --recursive
 
 echo "== MonoMod ($CONFIG)"
-for p in RuntimeDetour Patcher; do
-  dotnet build "External/MonoMod/src/MonoMod.$p/MonoMod.$p.csproj" -c "$CONFIG"
-done
+# Run from inside External/MonoMod so its global.json selects SDK 8.0.301. Invoked from the repo root,
+# dotnet picks the newest SDK instead, and the vendored iced project then fails with CS0121 (duplicate
+# nullable polyfill attributes).
+(
+  cd External/MonoMod
+  for p in RuntimeDetour Patcher; do
+    dotnet build "src/MonoMod.$p/MonoMod.$p.csproj" -c "$CONFIG"
+  done
+)
 
 echo "== managed projects"
 for p in \

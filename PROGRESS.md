@@ -1,0 +1,36 @@
+# Progress
+
+Branch `claude/dazzling-goodall-vs68os`, based on `1ddfecd`. **None of this is pushed or merged.**
+Phases and status below. "Done" means implemented here and checked with the command named. Nothing has run
+on an Android device.
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 1. Audit + upstream/Unity 6/NDK/16 KB research | Done | AUDIT_REPORT.md (18 ranked findings), COMPATIBILITY.md |
+| 2. Reproducible baseline build | Done | Pinned submodules, Rust toolchain, Cargo.lock; `tools/build.sh` from a fresh clone (BUILD.md) |
+| 3. Performance architecture | Done | `Performance/MelonLoader.Performance` (ARCHITECTURE.md) |
+| 4a. ARM64 build + 16 KB check | Done for loader `.so`; **blocked** for the .NET 8 runtime | `tools/verify-android-elf.sh` |
+| 4b. Unity 6 interop | Done (dependency level) | Il2CppInterop `8aee6ca`, Cpp2IL `558ddd9` (metadata v39) |
+| 4c. Diagnostics | Done | FrameTimeTracker, CpuUsageSampler, GcMonitor, ProfileMarker |
+| 4d. Allocation / runtime overhead in loader | Done | Callback filter, cached Transform, 4 KB log buffer |
+| 4e. Simulation/scheduling utilities | Done | UniformGrid2D, RingQueue, FixedStepClock, TimeSlicedQueue, AdaptiveWorkloadGovernor |
+| 4f. Regression tests | Done | 44 xUnit tests incl. Il2CppInterop patch-target checks |
+| 5. Stress workload + benchmarks | Done (host only) | LemonBench; BENCHMARKS.md |
+| 6. Prior recovery research | Not repeated, as instructed | n/a |
+| 7. Validation | Host done; **device validation not possible here** | HANDOFF.md lists the device checklist |
+| 8. Packaging | Scripts done; no APK/installer produced | `tools/build.sh`, `tools/test.sh` |
+
+## Commits (local)
+
+1. `7355110` Restore reproducible builds and trim per-frame loader overhead
+2. `da3d422` Add MelonLoader.Performance library, tests, benchmark and example mod
+3. `b3c8198` Move to Unity 6-capable Il2CppInterop and metadata v39 Cpp2IL
+4. Docs + MonoMod build fix (this commit)
+
+## Open blockers
+
+- .NET 8 runtime (`BaseLibs/dotnet_fixed_gc/libcoreclr.so`) is 4 KB-aligned; .NET 8 is out of support. Needs a
+  .NET 10 port of Lemon's Mono patches (HANDOFF.md).
+- `libdobby.so` is not in the repo; the Rust build links against it but packaging needs a 16 KB-aligned copy.
+- Preload project does not build on Linux (ResGen); not needed for Android.
+- No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.
