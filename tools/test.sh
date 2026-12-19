@@ -7,6 +7,7 @@ cd "$ROOT"
 : "${DOTNET_ROOT:=$HOME/.dotnet}"
 export DOTNET_ROOT PATH="$DOTNET_ROOT:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
+tools/test-check-so-deps.sh
 dotnet test Performance/MelonLoader.Performance.Tests -c Release -p:SolutionDir="$ROOT/"
 dotnet build Performance/Benchmarks/LemonBench -c Release -p:SolutionDir="$ROOT/"
 BENCH=Performance/Benchmarks/LemonBench/bin/Release/net8.0/LemonBench
