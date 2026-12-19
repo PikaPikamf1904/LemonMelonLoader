@@ -58,14 +58,14 @@ namespace MelonLoader
                 else
                 {
                     // Unknown Command, Add it to Dictionary
-                    ExternalArguments.Add(noPrefixCmd, null);
+                    ExternalArguments[noPrefixCmd] = null;
                     continue;
                 }
 
                 // Parse Argumentless Commands
                 if (WithoutArg.TryGetValue(noPrefixCmd, out Action withoutArgFunc))
                 {
-                    InternalArguments.Add(noPrefixCmd, null);
+                    InternalArguments[noPrefixCmd] = null;
                     withoutArgFunc();
                     continue;
                 }
@@ -74,31 +74,36 @@ namespace MelonLoader
                 string cmdArg = null;
                 if (noPrefixCmd.Contains("="))
                 {
-                    string[] split = noPrefixCmd.Split('=');
+                    string[] split = noPrefixCmd.Split(new[] { '=' }, 2);
                     noPrefixCmd = split[0];
                     cmdArg = split[1];
                 }
-                if ((string.IsNullOrEmpty(cmdArg)
-                        && !argEnumerator.Peek(out cmdArg))
-                    || string.IsNullOrEmpty(cmdArg)
-                    || !cmdArg.StartsWith("--")
-                    || !cmdArg.StartsWith("-"))
+                else if (argEnumerator.Peek(out string nextToken)
+                    && !string.IsNullOrEmpty(nextToken)
+                    && !nextToken.StartsWith("-"))
+                {
+                    // The value is the following token, so consume it.
+                    cmdArg = nextToken;
+                    argEnumerator.MoveNext();
+                }
+
+                if (string.IsNullOrEmpty(cmdArg))
                 {
                     // Unknown Command, Add it to Dictionary
-                    ExternalArguments.Add(noPrefixCmd, null);
+                    ExternalArguments[noPrefixCmd] = null;
                     continue;
                 }
 
                 // Parse Argument Commands
                 if (WithArg.TryGetValue(noPrefixCmd, out Action<string> withArgFunc))
                 {
-                    InternalArguments.Add(noPrefixCmd, cmdArg);
+                    InternalArguments[noPrefixCmd] = cmdArg;
                     withArgFunc(cmdArg);
                     continue;
                 }
 
                 // Unknown Command with Argument, Add it to Dictionary
-                ExternalArguments.Add(noPrefixCmd, cmdArg);
+                ExternalArguments[noPrefixCmd] = cmdArg;
             }
         }
 
@@ -121,6 +126,11 @@ namespace MelonLoader
             public static bool IsDebug { get; internal set; }
             public static bool UserWantsDebugger { get; internal set; }
 
+            /// <summary>
+            /// When true, every Melon subscribes OnUpdate/OnLateUpdate/OnGUI/OnFixedUpdate even when it does not override them (pre-0.6.6-perf behavior).
+            /// </summary>
+            public static bool LegacyFrameCallbacks { get; internal set; }
+
             internal static void Setup()
             {
                 WithoutArg["quitfix"] = () => QuitFix = true;
@@ -138,6 +148,7 @@ namespace MelonLoader
                 WithArg["melonloader.unityversion"] = (string arg) => UnityVersion = arg;
                 WithoutArg["melonloader.debug"] = () => IsDebug = true;
                 WithoutArg["melonloader.launchdebugger"] = () => UserWantsDebugger = true;
+                WithoutArg["melonloader.legacyframecallbacks"] = () => LegacyFrameCallbacks = true;
             }
         }
 

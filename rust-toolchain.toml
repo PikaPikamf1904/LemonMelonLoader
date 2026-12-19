@@ -1,1 +1,4 @@
-toolchain.channel = "stable"
+[toolchain]
+# Pinned for reproducible builds; verified 2026-12-19 (see BUILD.md).
+channel = "1.97.0"
+targets = ["aarch64-linux-android"]

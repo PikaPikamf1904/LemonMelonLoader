@@ -77,7 +77,9 @@ namespace MelonLoader
 
         private static StreamWriter CreateLogWriter(FileStream stream)
         {
-            var writer = new StreamWriter(stream, Encoding.UTF8, 1);
+            // AutoFlush still writes every line to disk immediately. The larger char buffer means a
+            // line is flushed in one write instead of one write per 128 chars (StreamWriter's minimum).
+            var writer = new StreamWriter(stream, Encoding.UTF8, 4096);
             writer.AutoFlush = true;
             return writer;
         }

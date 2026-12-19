@@ -11,6 +11,10 @@ namespace MelonLoader.Support
     internal class SM_Component : MonoBehaviour
     {
         private bool isQuitting;
+        private Transform cachedTransform;
+#if SM_Il2Cpp
+        private IntPtr cachedTransformPtr;
+#endif
         private static bool hadError;
         private static bool useGeneratedAssembly = true;
 
@@ -77,16 +81,22 @@ namespace MelonLoader.Support
 
             try
             {
+                // gameObject.transform and transform are the same Transform, so one call is enough.
+                // The Transform is cached: fetching it every frame created a new interop wrapper
+                // (a managed allocation plus native transitions) on IL2CPP.
+                cachedTransform ??= transform;
+
                 if (useGeneratedAssembly)
                 {
-                    gameObject.transform.SetAsLastSibling();
-                    transform.SetAsLastSibling();
+                    cachedTransform.SetAsLastSibling();
                     return;
                 }
 
 #if SM_Il2Cpp
-                SetAsLastSiblingDelegateField(IL2CPP.Il2CppObjectBaseToPtrNotNull(gameObject.transform));
-                SetAsLastSiblingDelegateField(IL2CPP.Il2CppObjectBaseToPtrNotNull(transform));
+                cachedTransformPtr = cachedTransformPtr == IntPtr.Zero
+                    ? IL2CPP.Il2CppObjectBaseToPtrNotNull(cachedTransform)
+                    : cachedTransformPtr;
+                SetAsLastSiblingDelegateField(cachedTransformPtr);
 #endif
             }
             catch (Exception ex)
