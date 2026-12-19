@@ -25,14 +25,24 @@ are in `libcoreclr.so`, host/fxr/shared-runtime versions agree, the `lemon-data.
 
 Verified on the host (this session): verifier passes on the real tarball; two builds with the same
 `SOURCE_DATE_EPOCH` give byte-identical tarballs; appending one byte to `libmain.so` makes the verifier exit 1.
-Suites: `tools/test-package.sh` 21/21.
+Suites: `tools/test-package.sh` 27/27.
 
-### Known gap: Capstone native library
+### Capstone native library (optional, built from source)
 
-Cpp2IL's `Gee.External.Capstone` needs a native `libcapstone`. The only Linux ARM64 copy in the tree is a glibc build
-(needs `libc.so.6`), which cannot load on Android, so the packager now drops it (only `linux-bionic-arm64`, `linux`,
-`unix`, `any` RIDs are kept). The first verification run caught this. Whether the on-device generator actually calls
-Capstone is **not established**; if it does, an Android build of Capstone is required. Check this first on device.
+Cpp2IL's `Gee.External.Capstone` (binding 2.3.2, targets **Capstone 4.0.2**) needs a native `libcapstone`, and the NuGet
+package has no Android asset (its `linux-arm64` copy is glibc and cannot load on Android, so the packager drops it).
+Source review (call sites cited in the worker's report, spot-checked by me): the default ARM64 path
+(`NewArmV8InstructionSet`, managed Disarm) never calls Capstone. Capstone is needed only for **ARMv7** binaries or when
+`CPP2IL_LEGACY_ARM64` is set; if it is missing there, generation fails with `DllNotFoundException` (no fallback).
+NeonDrop is arm64, so it does not need it.
+
+`tools/build-capstone.sh` builds Capstone 4.0.2 for arm64-v8a with the NDK (16 KB alignment, 13 binding symbols
+exported, NEEDED = libm/libdl/libc; checked with `verify-android-elf.sh` and `check-so-deps.sh`). If
+`.build/capstone/libcapstone.so` exists, `package.sh` ships it as an optional component (manifest
+`optional_components`, `native/` in `lemon-data.zip`, and Capstone's own `LICENSE.TXT` / `LICENSE_LLVM.TXT` copied
+verbatim into `THIRD_PARTY_NOTICES.txt`). Capstone **5.x is not ABI-compatible** with this binding (`cs_insn.bytes`
+16 → 24, changed ARM64 structs); do not substitute it. Never `dlopen`ed on Android; the library build is not
+bit-reproducible across machines (the package is reproducible given the same library file).
 
 ## 2. Test fixture
 
@@ -49,6 +59,8 @@ Installer behaviour was researched, not run; the runtime version string inside i
 unverified.
 
 ## 3. Device testing
+
+Step-by-step instructions for NeonDrop: **DEVICE_TESTING.md**.
 
 All scripts call adb through `${ADB:-adb}` and never install, uninstall or clear data.
 
@@ -77,6 +89,6 @@ holds the test plan.
 
 ## 5. Pending on a physical device
 
-Startup and page-size behaviour on 4 KB and 16 KB devices; whether Capstone is needed; `run-as` copy of `dotnet/`;
+Startup and page-size behaviour on 4 KB and 16 KB devices; ARMv7/legacy-ARM64 Capstone path on a real game binary; `run-as` copy of `dotnet/`;
 GC stability under gameplay; the signal-handler hazards above on the real runtime; installer compatibility with the
 10.0.16 layout.

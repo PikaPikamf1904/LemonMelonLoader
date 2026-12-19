@@ -132,6 +132,35 @@ mkdir -p "$PKG"
 # Copy inputs
 mkdir -p "$PKG/jniLibs/arm64-v8a"
 cp -a "$ROOT"/jniLibs/arm64-v8a/*.so "$PKG/jniLibs/arm64-v8a/"
+
+# Optional Capstone library (built by tools/build-capstone.sh)
+HAS_CAPSTONE=0
+if [ -f "$ROOT/.build/capstone/libcapstone.so" ]; then
+  HAS_CAPSTONE=1
+  cp -a "$ROOT/.build/capstone/libcapstone.so" "$PKG/jniLibs/arm64-v8a/libcapstone.so"
+  # Ship Capstone's own licence files verbatim (never a retyped copy).
+  CSRC="$ROOT/.build/capstone-src"
+  if [ ! -f "$CSRC/LICENSE.TXT" ] || [ ! -f "$CSRC/LICENSE_LLVM.TXT" ]; then
+    echo "package.sh: Capstone licence files not found in $CSRC (rebuild with tools/build-capstone.sh)" >&2
+    exit 1
+  fi
+  {
+    echo "THIRD PARTY NOTICES"
+    echo "==================="
+    echo
+    echo "This package includes the optional Capstone 4.0.2 library (jniLibs/arm64-v8a/libcapstone.so, and"
+    echo "native/libcapstone.so in installer-data/lemon-data.zip). It is needed only for ARMv7 or"
+    echo "CPP2IL_LEGACY_ARM64; the default ARM64 path does not need it."
+    echo "Source: https://github.com/capstone-engine/capstone (tag 4.0.2). Licence files follow verbatim."
+    echo
+    echo "----- Capstone LICENSE.TXT -----"
+    cat "$CSRC/LICENSE.TXT"
+    echo
+    echo "----- Capstone LICENSE_LLVM.TXT -----"
+    cat "$CSRC/LICENSE_LLVM.TXT"
+  } > "$PKG/THIRD_PARTY_NOTICES.txt"
+fi
+
 cp -a "$ROOT/Output/Android/dotnet" "$PKG/dotnet"
 cp -a "$ROOT/Output/Release/MelonLoader" "$PKG/MelonLoader"
 cp -a "$ROOT/Output/Release/Examples" "$PKG/Examples"
@@ -286,6 +315,22 @@ Set \`LEMON_SKIP_ELF=1\` to skip the ELF, NEEDED and export checks.
 ${test_status}
 EOF
 
+if [ "$HAS_CAPSTONE" = "1" ]; then
+  cat >> "$PKG/PACKAGE.md" <<'EOF'
+
+## Optional components
+
+- Capstone 4.0.2 (`jniLibs/arm64-v8a/libcapstone.so`, BSD-3-Clause). Needed only for ARMv7 or CPP2IL_LEGACY_ARM64; the default ARM64 path does not need it. See `THIRD_PARTY_NOTICES.txt`.
+EOF
+else
+  cat >> "$PKG/PACKAGE.md" <<'EOF'
+
+## Optional components
+
+None.
+EOF
+fi
+
 # Build manifest.json + SHA256SUMS
 if [ "$SKIP_ELF" = "1" ]; then
   printf 'SKIPPED\n' > "$TMP_ELF"
@@ -384,6 +429,17 @@ for r in sos:
         "machine": machine,
     })
 
+cap_file = "jniLibs/arm64-v8a/libcapstone.so"
+if os.path.isfile(os.path.join(pkg, *cap_file.split("/"))):
+    optional_components = [{
+        "name": "capstone",
+        "version": "4.0.2",
+        "license": "BSD-3-Clause",
+        "file": cap_file,
+    }]
+else:
+    optional_components = []
+
 manifest = {
     "schema": 1,
     "name": name,
@@ -399,6 +455,7 @@ manifest = {
         "rid": "linux-bionic-arm64",
     },
     "native": native,
+    "optional_components": optional_components,
     "pruned_runtime_rids": pruned_runtime_rids,
     "installer_data": {
         "zip": "installer-data/lemon-data.zip",

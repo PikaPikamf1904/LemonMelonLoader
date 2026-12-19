@@ -79,7 +79,7 @@ except Exception as e:
 if not isinstance(m, dict):
     print("manifest is not an object")
     sys.exit(1)
-req_top = ["schema", "name", "version", "git", "build_date_utc", "runtime", "native", "files", "installer_data", "pruned_runtime_rids"]
+req_top = ["schema", "name", "version", "git", "build_date_utc", "runtime", "native", "files", "installer_data", "pruned_runtime_rids", "optional_components"]
 missing = [k for k in req_top if k not in m]
 if missing:
     print("missing keys: %s" % ", ".join(missing))
@@ -194,6 +194,94 @@ if extras:
 PY
 )"; then
     pass "no extra files exist that are not listed"
+  else
+    while IFS= read -r line; do
+      [ -n "$line" ] && failed "$line"
+    done <<< "$msg"
+  fi
+fi
+
+# --- optional_components ---
+if [ -f "$PKG/manifest.json" ]; then
+  if msg="$(python3 - "$PKG" 2>&1 <<'PY'
+import hashlib, json, os, sys, zipfile
+pkg = sys.argv[1]
+try:
+    m = json.load(open(os.path.join(pkg, "manifest.json"), encoding="utf-8"))
+    oc = m.get("optional_components")
+    files = {e["path"]: e for e in m["files"]}
+    native = {n["path"]: n for n in m["native"]}
+except Exception as e:
+    print("cannot read manifest: %s" % e)
+    sys.exit(1)
+if not isinstance(oc, list):
+    print("optional_components must be a list")
+    sys.exit(1)
+if os.environ.get("LEMON_SKIP_ELF", "0") != "1":
+    skip_elf = False
+else:
+    skip_elf = True
+errs = []
+seen = set()
+for c in oc:
+    if not isinstance(c, dict) or not all(k in c for k in ("name", "version", "license", "file")):
+        errs.append("optional_components entry missing name/version/license/file")
+        continue
+    name = c["name"]
+    if name in seen:
+        errs.append("duplicate optional component: %s" % name)
+    seen.add(name)
+    if name != "capstone" or c["version"] != "4.0.2" or c["license"] != "BSD-3-Clause":
+        errs.append("unsupported optional component: %s %s (%s)" % (name, c["version"], c["license"]))
+    relp = c["file"]
+    if relp != "jniLibs/arm64-v8a/libcapstone.so":
+        errs.append("unexpected optional component file: %s" % relp)
+    p = os.path.join(pkg, *relp.split("/"))
+    if not os.path.isfile(p):
+        errs.append("optional component file is missing: %s" % relp)
+        continue
+    fe = files.get(relp)
+    if fe is None:
+        errs.append("optional component file not listed in files: %s" % relp)
+    else:
+        if os.path.getsize(p) != fe["size"]:
+            errs.append("optional component size mismatch for %s" % relp)
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        if h.hexdigest() != fe["sha256"]:
+            errs.append("optional component sha256 mismatch for %s" % relp)
+    ne = native.get(relp)
+    if ne is None:
+        errs.append("optional component file not listed in native: %s" % relp)
+    elif not skip_elf:
+        al = ne.get("min_load_alignment")
+        if not isinstance(al, int) or al < 16384:
+            errs.append("optional component %s min_load_alignment=%r (< 16384)" % (relp, al))
+    try:
+        with zipfile.ZipFile(os.path.join(pkg, "installer-data", "lemon-data.zip")) as z:
+            znames = set(z.namelist())
+    except Exception as e:
+        errs.append("cannot read installer data zip for optional components: %s" % e)
+        znames = set()
+    if ("native/" + relp.rsplit("/", 1)[-1]) not in znames:
+        errs.append("optional component missing from installer data zip native/: %s" % relp)
+if oc:
+    np = os.path.join(pkg, "THIRD_PARTY_NOTICES.txt")
+    if not os.path.isfile(np):
+        errs.append("THIRD_PARTY_NOTICES.txt is missing for optional components")
+    else:
+        text = open(np, encoding="utf-8").read()
+        for token in ("Capstone", "COSEINC", "LLVM", "University of Illinois"):
+            if token not in text:
+                errs.append("THIRD_PARTY_NOTICES.txt is missing attribution: %s" % token)
+if errs:
+    print("\n".join(errs))
+    sys.exit(1)
+PY
+)"; then
+    pass "optional_components are valid, match files/hashes/native/zip and notices"
   else
     while IFS= read -r line; do
       [ -n "$line" ] && failed "$line"

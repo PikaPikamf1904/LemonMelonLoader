@@ -43,7 +43,7 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
 - The .NET 10 runtime layout builds and passes the static checks, but nobody has started it on Android, and the
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
-- Capstone: no Android native library; glibc linux-arm64 copy is excluded from the package.
+- Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
 - Device-run scripts are only tested against a fake adb.
 - Authorized fixture chosen (NeonDrop, MIT) but not patched or run; no Android device or emulator is available in this container.
 - Preload project does not build on Linux (ResGen); not needed for Android.

@@ -417,5 +417,151 @@ usage_err "verify-package.sh without argument" bash "$ROOT1/tools/verify-package
 usage_err "verify-package.sh with extra argument" bash "$ROOT1/tools/verify-package.sh" a b
 usage_err "verify-package.sh with missing path" bash "$ROOT1/tools/verify-package.sh" /nonexistent/package/path
 
+# Optional Capstone component: absent case (ROOT1 package)
+if [ -d "$PKG" ]; then
+  if python3 - "$PKG" >/dev/null 2>&1 <<'PY'
+import json, os, sys
+pkg = sys.argv[1]
+m = json.load(open(os.path.join(pkg, "manifest.json"), encoding="utf-8"))
+assert m["optional_components"] == [], m["optional_components"]
+assert not os.path.exists(os.path.join(pkg, "THIRD_PARTY_NOTICES.txt"))
+assert not os.path.exists(os.path.join(pkg, "jniLibs", "arm64-v8a", "libcapstone.so"))
+PY
+  then
+    pass "without optional Capstone: optional_components is empty and no capstone files"
+  else
+    fail "without optional Capstone: optional_components is empty and no capstone files"
+  fi
+else
+  fail "without optional Capstone: optional_components is empty and no capstone files (no package)"
+fi
+
+# Optional Capstone component: present case (ROOT3)
+ROOT3="$(make_fixture)"
+mkdir -p "$ROOT3/.build/capstone"
+echo "fake capstone library" > "$ROOT3/.build/capstone/libcapstone.so"
+mkdir -p "$ROOT3/.build/capstone-src"
+echo "FAKE-CAPSTONE-LICENSE-MARKER Capstone Copyright COSEINC" > "$ROOT3/.build/capstone-src/LICENSE.TXT"
+echo "FAKE-LLVM-LICENSE-MARKER LLVM University of Illinois" > "$ROOT3/.build/capstone-src/LICENSE_LLVM.TXT"
+CAP_OUT="$ROOT3/out"
+if bash "$ROOT3/tools/package.sh" --out "$CAP_OUT" >"$ROOT3/pkg.log" 2>&1; then
+  CAP_PKG="$CAP_OUT/lemonloader-android-dev-$VERSION"
+  CAP_TAR="$CAP_OUT/lemonloader-android-dev-$VERSION.tar.gz"
+  if [ -d "$CAP_PKG" ] && [ -f "$CAP_TAR" ] \
+    && [ "$(cat "$CAP_PKG/jniLibs/arm64-v8a/libcapstone.so" 2>/dev/null)" = "fake capstone library" ]; then
+    pass "package builds with optional Capstone library"
+  else
+    fail "package builds with optional Capstone library (missing files or wrong content)"
+  fi
+else
+  fail "package builds with optional Capstone library (package.sh failed: $(cat "$ROOT3/pkg.log"))"
+  CAP_PKG="$CAP_OUT/lemonloader-android-dev-$VERSION"
+  CAP_TAR="$CAP_OUT/lemonloader-android-dev-$VERSION.tar.gz"
+fi
+
+if [ -d "$CAP_PKG" ]; then
+  if python3 - "$CAP_PKG" >/dev/null 2>&1 <<'PY'
+import json, os, sys, zipfile
+pkg = sys.argv[1]
+m = json.load(open(os.path.join(pkg, "manifest.json"), encoding="utf-8"))
+cap = "jniLibs/arm64-v8a/libcapstone.so"
+assert m["optional_components"] == [{
+    "name": "capstone",
+    "version": "4.0.2",
+    "license": "BSD-3-Clause",
+    "file": cap,
+}], m["optional_components"]
+paths = [e["path"] for e in m["files"]]
+assert cap in paths
+assert "THIRD_PARTY_NOTICES.txt" in paths
+assert any(n["path"] == cap for n in m["native"])
+md = open(os.path.join(pkg, "PACKAGE.md"), encoding="utf-8").read()
+assert "Capstone 4.0.2" in md
+assert "ARMv7" in md and "CPP2IL_LEGACY_ARM64" in md
+notices = open(os.path.join(pkg, "THIRD_PARTY_NOTICES.txt"), encoding="utf-8").read()
+for token in ("Capstone", "FAKE-CAPSTONE-LICENSE-MARKER", "FAKE-LLVM-LICENSE-MARKER"):
+    assert token in notices, token
+with zipfile.ZipFile(os.path.join(pkg, "installer-data", "lemon-data.zip")) as z:
+    names = z.namelist()
+assert "native/libcapstone.so" in names
+PY
+  then
+    pass "with optional Capstone: manifest, PACKAGE.md note, notices, package file and zip native/"
+  else
+    fail "with optional Capstone: manifest, PACKAGE.md note, notices, package file and zip native/"
+  fi
+  set +e
+  cap_vout="$(bash "$ROOT3/tools/verify-package.sh" "$CAP_PKG" 2>&1)"
+  cap_vrc=$?
+  set -e
+  if [ "$cap_vrc" -eq 0 ]; then
+    pass "verify passes on package with optional Capstone"
+  else
+    fail "verify passes on package with optional Capstone (rc=$cap_vrc out=$(printf '%s' "$cap_vout" | tr '\n' '; '))"
+  fi
+else
+  fail "with optional Capstone: manifest, PACKAGE.md note, notices, package file and zip native/ (no package)"
+  fail "verify passes on package with optional Capstone (no package)"
+fi
+
+# Mutate manifest optional_components and keep SHA256SUMS in sync,
+# so only the optional_components check can fail.
+if [ -d "$CAP_PKG" ]; then
+  for mode in wrong_version missing_notice; do
+    cap_copy="$(mktemp -d)"
+    TMP_ROOTS+=("$cap_copy")
+    cp -a "$CAP_PKG/." "$cap_copy/"
+    python3 - "$cap_copy" "$mode" <<'PY'
+import hashlib, json, os, sys
+pkg, mode = sys.argv[1], sys.argv[2]
+mp = os.path.join(pkg, "manifest.json")
+m = json.load(open(mp, encoding="utf-8"))
+if mode == "wrong_version":
+    m["optional_components"][0]["version"] = "9.9.9"
+with open(mp, "w", encoding="utf-8", newline="\n") as f:
+    json.dump(m, f, indent=2)
+    f.write("\n")
+if mode == "missing_notice":
+    os.remove(os.path.join(pkg, "THIRD_PARTY_NOTICES.txt"))
+    m["files"] = [e for e in m["files"] if e["path"] != "THIRD_PARTY_NOTICES.txt"]
+    with open(mp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(m, f, indent=2)
+        f.write("\n")
+    sp = os.path.join(pkg, "SHA256SUMS")
+    lines = [l for l in open(sp, encoding="utf-8").read().splitlines()
+             if not l.endswith("  THIRD_PARTY_NOTICES.txt")]
+    open(sp, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+mh = sha256_file(mp)
+sp = os.path.join(pkg, "SHA256SUMS")
+lines = []
+for line in open(sp, encoding="utf-8").read().splitlines():
+    parts = line.split("  ", 1)
+    if len(parts) == 2 and parts[1] == "manifest.json":
+        lines.append("%s  manifest.json" % mh)
+    else:
+        lines.append(line)
+open(sp, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
+PY
+    set +e
+    cout="$(bash "$ROOT3/tools/verify-package.sh" "$cap_copy" 2>&1)"
+    crc=$?
+    set -e
+    if [ "$crc" -eq 1 ] && grep -qi "optional component\|THIRD_PARTY_NOTICES" <<< "$cout"; then
+      pass "verify rejects optional_components mutation: $mode"
+    else
+      fail "verify rejects optional_components mutation: $mode (rc=$crc out=$(printf '%s' "$cout" | tr '\n' '; '))"
+    fi
+  done
+else
+  fail "verify rejects optional_components mutation: wrong_version (no package)"
+  fail "verify rejects optional_components mutation: missing_notice (no package)"
+fi
+
 echo "passed=$passed failed=$failed"
 [ "$failed" -eq 0 ]

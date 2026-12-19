@@ -37,6 +37,7 @@ Record of the free coding agents used on this branch, what they produced, and ho
 | 6 | `tools/device/*`: probe, run, log analyzer, tests | Done; 135 tests | Reran tests. Found device-run assumed `run-as` for logs; follow-up fixed paths. Fake adb only; `adb exec-in` untested. |
 | 7 | `Runtime/tests/signal-model/` host harness for REVIEW-0001 | Done; 5 hazards reproduced, 1 not | Checked every extracted line exists verbatim in the patched source; reran `make test`. It is a model, not the runtime. |
 | 8 | Research: licensed Unity ARM64 fixtures; LemonLoader installer behaviour | `CANDIDATES.md`, `INSTALLER.md` | Verified NeonDrop licence, hash and arm64/v39 contents myself; installer claims partly unverified. |
+| 9 | Capstone on Android: call-site analysis, Android arm64 build, optional packaging, tests | `CAPSTONE.md` findings and `build-capstone.sh`; package integration with 6 new tests (27 total) | Rebuilt the library via the repo script; checked ELF alignment, NEEDED, the 13 exports and the default-path claim. Found the worker had retyped the licence text from memory and it differed from Capstone's files; replaced with verbatim copies. |
 
 Operational note: Freebuff allows 3 unlimited-model tabs at once; kill finished tmux sessions before starting more.
 
