@@ -30,13 +30,21 @@ Record of the free coding agents used on this branch, what they produced, and ho
 |---|---|---|---|
 | 1 | `tools/check-so-deps.sh`: checks the DT_NEEDED entries of `.so` files against NDK system libs and packaged libs, plus a test script using a fake `llvm-readelf` | Done in about 26 s; 16 tests | Code read in full. Ran it on the real `libBootstrap.so` and `libmain.so`: it correctly reports `libdobby.so` MISSING, and OK once the directory with the rebuilt Dobby is passed with `--lib-dir`. Found a defect: a non-ELF input exited 1 silently. |
 | 1b | Fix for that review finding: print "cannot read ELF" and exit 2 | Done; 19 tests | Reran the tests (19/19) and the non-ELF case myself (exit 2, message printed). Checked the test script for unsafe operations: it only deletes its own `mktemp` dir. |
+| 2 | Research: where is the source of Lemon's patched runtime, and is there a .NET 9/10 rebase? (web research, no repo code) | `FINDINGS.md` after about 18 min. Same branch and commits I had found in parallel, plus new facts: the shipped 8.0.6 binary is a **Debug** build, which is why it exports `m_class_*`; a .NET 9 preview port exists on LemonLoader/runtime `main` (`8c3bcfb`); the wiki's build command | Checked myself: `strings` on `BaseLibs/dotnet_fixed_gc/libcoreclr.so` shows `linux.arm64.Debug` paths; `git log` of `main` shows "Port Lemon thread checker" on top of the June 2024 main branch. Slow, and partly duplicated my own search. |
+| 3 | `resolve_version_dir` / `parse_version` for picking the runtime version directory (Rust, std only), with 10 unit tests | Done in 49 s | Code read in full; reran `cargo test` (10/10) and `cargo clippy --all-targets -D warnings` in the isolated crate. Integrated as `Rust/Bootstrap/src/utils/dotnet_version.rs`; arm64 build passes. The Bootstrap crate can't run host tests (Android-only), so the tests ran in the isolated crate only. |
+| 4 | Independent review of the runtime patch (async-signal safety, errno and hazard pointers, leaks, races) | 369-line review, 4 high, 7 medium, 4 low findings, in about 6 min | Spot-checked line references and three findings (all correct); corrected one overstated scenario. Stored as `Runtime/patches/REVIEW-0001.md`; fixes not applied (see its header). |
 
 ### Limitations
 
-- A single interactive session per tmux pane; completion is detected by polling the screen.
+- A single interactive session per tmux pane; completion is detected by polling the screen. Three sessions ran
+  concurrently without problems, each in its own scratch directory.
+- Web research is slow (about 18 min) compared with coding tasks (under a minute).
 - Ads are shown in the TUI; they don't affect the output.
 - The worker's own claims ("all tests passed") are never taken as evidence; every result above was rerun here.
 
 ## Ruflo, OpenCode, NVIDIA NIM, OpenRouter
 
-Not installed in this container (see PROGRESS.md for current status).
+Not used. Freebuff covered every delegated task, and the owner asked to focus on Freebuff setup. None of these are
+installed in this container, and no credentials for NIM or OpenRouter are present. Ruflo previously needed more disk
+than available and provides no inference of its own; OpenCode would need verifying that its free model works without
+sign-in.

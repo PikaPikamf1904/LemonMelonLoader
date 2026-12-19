@@ -17,7 +17,9 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
   (`7a02b86`, `18eef9f`). It is **one** change: Mono's suspend/restart signal handlers are multiplexed with the
   previous handlers, so IL2CPP's Boehm GC (same signals) still works, plus the two `mono_melonloader_*` exports.
   This is the "GC fix". The ~90 extra `m_class_*`/`mono_md5_*` exports in Lemon's 8.0.6 binary aren't in the
-  patch, and nothing in this repo, unity-rs or the managed code imports them, so they were not carried over.
+  patch: the shipped 8.0.6 binary is a **Debug** build (its strings contain `linux.arm64.Debug`), which exports them.
+  Nothing in this repo, unity-rs or the managed code imports them. The .NET 10 build is Release, which should also
+  be faster than the Debug runtime shipped today (not measured).
 - `Runtime/patches/0001-*.patch` applies unchanged to dotnet/runtime **v10.0.16**. `tools/build-runtime.sh` builds
   `mono.runtime` for linux-bionic-arm64 (about 2 minutes on 4 vCPUs) and assembles `Output/Android/dotnet/`
   (30 MB) from the stock 10.0.16 pack with the patched `libcoreclr.so`. Checks it runs: every `.so` is 16 KB-aligned,
