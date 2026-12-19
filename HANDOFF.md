@@ -11,6 +11,13 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
   6.4 fixes). **Built only, not run against a game.**
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
+## Packaging and validation (host-verified, device PENDING)
+
+See ANDROID_VALIDATION.md. `tools/package.sh` builds a reproducible developer package, `tools/verify-package.sh`
+validates it (passes on the real tarball; tamper test fails as expected). `tools/device/*` are the on-device scripts,
+tested against a fake adb only. NeonDrop (MIT) is the chosen fixture. Open: no Android Capstone library exists
+(glibc one is dropped from the package); signal-handler findings are modelled, not fixed.
+
 ## .NET 10 runtime (done on the host, unverified on a device)
 
 - The Lemon runtime patch is public: LemonLoader/runtime, branch `il2cpp-patch`, two commits on top of v8.0.6
@@ -36,6 +43,8 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
 
 ## Next steps, in order
 
+0. Run `tools/device/device-probe.sh`, patch NeonDrop with the installer, run `tools/device/device-run.sh`
+   (ANDROID_VALIDATION.md section 3). Check Capstone first.
 1. Device smoke test on a 4 KB device with an authorized Unity IL2CPP APK: startup, Il2Cpp assembly generation,
    one mod with `OnUpdate`, one with none, `PerformanceMonitorMod` with telemetry on. Compare with
    `--melonloader.legacyframecallbacks`.

@@ -42,6 +42,8 @@ combines the result with the stock `Microsoft.NETCore.App.Runtime.linux-bionic-a
 | `Output/Release/Examples/PerformanceMonitorMod.dll` | Example mod (ship it with `MelonLoader.Performance.dll`) |
 | `Performance/Benchmarks/LemonBench/bin/Release/net8.0/LemonBench` | Host benchmark |
 
+Developer package: `tools/package.sh` then `tools/verify-package.sh` (see ANDROID_VALIDATION.md).
+
 These outputs are not committed. Packaging into an APK is done by the LemonLoader installer, which is not in this
 repository.
 

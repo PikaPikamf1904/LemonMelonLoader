@@ -35,10 +35,16 @@ Phase 2:
 8. `f25b64c` Port LemonLoader's Mono patch to .NET 10 and build a 16 KB-aligned runtime
 9. Docs update (this commit)
 
+Phase 3 (packaging and validation; uncommitted until the commit below):
+
+10. Packaging, verifier, device scripts, fixture fetcher, signal-model harness, ANDROID_VALIDATION.md.
+
 ## Open blockers
 
 - The .NET 10 runtime layout builds and passes the static checks, but nobody has started it on Android, and the
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
-- No authorized Unity test APK exists yet; no Android device or emulator is available in this container.
+- Capstone: no Android native library; glibc linux-arm64 copy is excluded from the package.
+- Device-run scripts are only tested against a fake adb.
+- Authorized fixture chosen (NeonDrop, MIT) but not patched or run; no Android device or emulator is available in this container.
 - Preload project does not build on Linux (ResGen); not needed for Android.
 - No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.

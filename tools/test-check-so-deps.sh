@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests check-so-deps.sh with a fake llvm-readelf on PATH.
 set -uo pipefail
+# Hermetic: ensure the script resolves the fake tool from PATH, not a real NDK or READELF override.
+unset ANDROID_NDK_HOME READELF
 here="$(cd "$(dirname "$0")" && pwd)"
 script="$here/check-so-deps.sh"
 tmp="$(mktemp -d)"
