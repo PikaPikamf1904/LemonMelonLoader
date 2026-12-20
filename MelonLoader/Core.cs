@@ -162,6 +162,11 @@ namespace MelonLoader
             MelonEvents.OnPreModsLoaded.Invoke();
             MelonHandler.LoadMelonFolders<MelonMod>(MelonEnvironment.ModsDirectory);
 
+#if NET6_0_OR_GREATER
+            // Needs the generated Il2Cpp assemblies (see Il2CppInteropFixes.InstallClassInjectorFixes).
+            Fixes.Il2CppInteropFixes.InstallClassInjectorFixes();
+#endif
+
             MelonEvents.OnPreSupportModule.Invoke();
             if (!SupportModule.Setup())
                 return 1;

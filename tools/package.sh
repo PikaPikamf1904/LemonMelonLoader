@@ -88,9 +88,20 @@ GIT_BRANCH=""
 GIT_DIRTY="false"
 if GIT_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)"; then
   GIT_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null || true)" ]; then
+  # Submodules are judged separately: one whose only changes are exactly External/patches/<name>/*.patch is clean.
+  if [ -n "$(git -C "$ROOT" status --porcelain --ignore-submodules=dirty 2>/dev/null || true)" ]; then
     GIT_DIRTY="true"
   fi
+  for sub in "$ROOT"/External/*/; do
+    sub="${sub%/}"; name="$(basename "$sub")"
+    [ -e "$sub/.git" ] || continue
+    [ -z "$(git -C "$sub" status --porcelain 2>/dev/null || true)" ] && continue
+    if [ -d "$ROOT/External/patches/$name" ] && [ -z "$(git -C "$sub" status --porcelain | grep -v '^ M ' || true)" ] \
+       && cmp -s <(git -C "$sub" diff) <(cat "$ROOT/External/patches/$name"/*.patch); then
+      continue
+    fi
+    GIT_DIRTY="true"
+  done
 else
   GIT_COMMIT=""
   GIT_BRANCH=""

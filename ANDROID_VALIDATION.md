@@ -157,9 +157,59 @@ reproducing the overrun), `JniClassCacheSeedTests` (1), `tools/test-il2cpp-expor
 **Not verified:**
 - Any of this on the tablet.
 - Generation time and memory on the device.
-- That Harmony patching of Il2CppInterop works under our Mono build on Android (the existing `Il2CppInteropFixes` depends on it too).
+- That Harmony patching of Il2CppInterop works under our Mono build on Android. The fourth run showed it did not; see
+  "Fourth tablet run".
 - The thread il2cpp_init runs on.
 - Class injection end to end, which needs a running Unity player.
+
+### Fourth tablet run: Harmony on .NET 10 Mono, and hooks on Unity 6 export thunks
+
+Device result: run 3's fixes work. `Latest-Bootstrap.log` reaches `[NativeHost] [NewEntryPoint] Initialize done in 1573
+ms` and `[Checkpoint] .NET runtime and MelonLoader initialized`. `Latest.log` shows JNI from the Bootstrap global
+reference, Unity 6000.4.2f1 detected, preferences and plugins loaded. It also logged one exception from
+`Il2CppInteropFixes.Install`:
+`HarmonyException: IL Compile Error -> TypeInitializationException (HarmonyLib.Internal.Util.EmitterExtensions) ->
+MemberAccessException: Cannot create an instance of System.Reflection.Emit.LocalBuilder because it is an abstract
+class`. The log has no line after the `initialized` checkpoint (no PreStart). The line `previous exit: ... SIGABRT` in
+this log is about the run before (pid 32065), not this one. native-crash.log, previous-exit-info.txt and
+previous-logcat.txt were not attached, so where this run (pid 32483) ended is not recorded.
+
+**Is the Harmony exception what killed the app?** Not directly: it was caught, and Initialize finished. But it skipped
+every Il2CppInterop patch after the first, and Mono caches a failed static constructor for the process. Two other
+defects fit "crashes shortly after initialization" better. Both are in native hooks installed at exactly that point:
+
+- **Hooks on export thunks overwrite the next functions.** 179 of NeonDrop's 241 `il2cpp_*` exports are one `b`
+  instruction, laid out back to back. `il2cpp_resolve_icall` (hooked by `Il2CppICallInjector` during Initialize) is
+  followed by `il2cpp_alloc` and `il2cpp_free`. `il2cpp_runtime_invoke` (hooked by Bootstrap right after Initialize) is
+  followed by `il2cpp_runtime_class_init` and `il2cpp_runtime_object_init`. Dobby writes 12-16 bytes, so the first
+  call to any of those jumps into the middle of Dobby's branch sequence. Fix: `Rust/Bootstrap/src/hooks/arm64_target.rs`
+  follows `b` thunks to the real body and refuses a body shorter than the patch, in the one function every native hook
+  goes through (Bootstrap's own and the managed `NativeHookAttach`). The log says `[Hook] ... is a one-instruction
+  branch thunk; hooking its target ...`. There is no opt-out: the alternative is memory corruption.
+- **Lock race in the invoke hook.** `invoke_hook::hook()` held the write lock while Dobby installed the hook, and the
+  detour used `try_read()`. A Unity thread calling `il2cpp_runtime_invoke` in that window got an error, which ends in
+  `internal_failure!` (abort). The detour now waits for the lock.
+
+**Harmony/MonoMod on .NET 10 Mono**, reproduced on a host build of the same runtime (`tools/build-host-mono.sh`: Mono
+10.0.16 for linux-x64 from the patched source tree; its CoreLib's reflection-emit metadata matches the device's arm64
+CoreLib, 339 members compared). Desktop tests ran on CoreCLR 8 and could not see any of this. Fixing each failure
+exposed the next one:
+
+| # | Failure on Mono 10.0.16 | Cause | Fix |
+|---|---|---|---|
+| 1 | The device exception, reproduced exactly | `LocalBuilder` is abstract since .NET 9. MonoMod's `CecilILGenerator` and HarmonyX's `EmitterExtensions` construct it by reflection | Use `RuntimeLocalBuilder` (backport of upstream MonoMod 2011243 / HarmonyX) |
+| 2 | `MissingMethodException: RegisterTypeOptions.set_LogSuccess(bool)` | Mono renamed `DynamicMethod.il_info`, so MonoMod treated SRE as stubbed and generated all patches with Cecil. The Cecil import dropped `modreq(IsExternalInit)` from method signatures | Detect `_dynamicILInfo` (DynamicMethod generator, as on .NET 8 Mono); method imports keep custom modifiers |
+| 3 | `InvalidOperationException: ... invalid for DynamicMethod` | `mhandle` is now `_mhandle` | Look up both names |
+| 4 | `TypeInitializationException: InjectorHelpers` (`Il2Cppmscorlib` not found) | Mono's JIT runs a `beforefieldinit` static constructor while compiling a method that uses the class. Patching `ClassInjector` at Initialize ran `InjectorHelpers..cctor`, which needs the generated `Il2Cppmscorlib`. That assembly does not exist before PreStart on a first launch, and the failure stays for the process | The five ClassInjector patches install in `Core.Start` (after generation, before the support module); each patch is installed and reported on its own |
+
+The submodules stay pinned; the fixes are `External/patches/{MonoMod,HarmonyX}/0001-*.patch`, applied by
+`tools/apply-submodule-patches.sh` from `tools/build.sh`. `Runtime/tests/mono-harmony/run.sh` (in `tools/test.sh`) runs
+the emit checks and MelonLoader's real fix installers on CoreCLR 8 and the host Mono build. Both report 12/12 emit
+checks, and 27 patched methods across the Initialize fixes plus 5 ClassInjector patches. The two ARM64-only hook-finder
+patches are also forced on the host.
+
+**Not verified:** any of this on the tablet; MonoMod's Arm64 code paths and the Mono JIT's arm64 backend (the host is
+x64); PreStart and Start end to end.
 
 ## 2. Test fixture
 

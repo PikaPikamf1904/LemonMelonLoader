@@ -39,13 +39,18 @@ host only.**
    - `Latest.log`: managed loader log (only exists if startup got that far).
    Good signs in `Latest-Bootstrap.log`, in order: `[Checkpoint] runtime delegate ready (libcoreclr.so loaded, Mono
    initialized)`, `[Checkpoint] invoking LoadStage2`, `[NativeHost] [NewEntryPoint] Initialize done in N ms`,
-   `[Checkpoint] .NET runtime and MelonLoader initialized`, `[Checkpoint] PreStart: ...`, `[NativeHost] [NewEntryPoint]
+   `[Checkpoint] .NET runtime and MelonLoader initialized`, `[Hook] ... is a one-instruction branch thunk; hooking its
+   target ...` (expected for `il2cpp_resolve_icall` and `il2cpp_runtime_invoke` on Unity 6), `[Checkpoint]
+   il2cpp_runtime_invoke hook attached; ...`, `[Checkpoint] first il2cpp_runtime_invoke call reached the hook`,
+   `[Checkpoint] PreStart: ...`, `[NativeHost] [NewEntryPoint]
    PreStart done in N ms`, `[Checkpoint] Start: ...`, `[Checkpoint] Start returned; MelonLoader is running`. The
    `[Thread]` lines say which thread each stage ran on. An `[ERROR] INTERNAL FAILURE: ...` line now ends the app at once
    (it used to leave a black screen); the line says why. In `Latest.log`: `Initialized JNI`, `JNI: using Bootstrap's
    global reference to com/unity3d/player/UnityPlayer`, the two `resolved by the AArch64 tail-call-aware finder` lines,
    and a warning that Unity base libraries for 6000.4.2 are unavailable (expected: nobody publishes them).
-   Also say what you saw on screen and the Android version.
+   `Latest.log` should have no `HarmonyException` and no `Failed to patch Il2CppInterop` line.
+   After a crash, also send `native-crash.log`, `previous-exit-info.txt` and `previous-logcat.txt` from the same folder
+   (written on the next launch). Also say what you saw on screen and the Android version.
    Launch options `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
    off, and `--melonloader.legacyil2cpphookfinders` restores Il2CppInterop's original hook finders (not needed for
    normal testing).

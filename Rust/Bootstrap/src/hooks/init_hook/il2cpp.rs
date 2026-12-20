@@ -57,6 +57,7 @@ fn detour_inner(name: *const c_char) -> Result<*mut Il2CppDomain, DynErr> {
     trampoline.unhook()?;
     
     invoke_hook::hook()?;
+    checkpoint("il2cpp_runtime_invoke hook attached; waiting for the first scene (Internal_ActiveSceneChanged)");
 
     Ok(domain)
 }

@@ -13,6 +13,7 @@ export ANDROID_NDK_HOME
 
 echo "== submodules"
 git submodule update --init --recursive
+"$ROOT/tools/apply-submodule-patches.sh"
 
 echo "== MonoMod ($CONFIG)"
 # Run from inside External/MonoMod so its global.json selects SDK 8.0.301. Invoked from the repo root,

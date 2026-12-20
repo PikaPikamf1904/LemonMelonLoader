@@ -59,6 +59,18 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
     New APK. Host-verified only.
 
+15. Fourth tablet run (managed Initialize completes; Harmony `LocalBuilder` exception, then the app ends):
+    - Native hooks follow Unity 6 `b` export thunks instead of overwriting the next exports (`il2cpp_resolve_icall`,
+      `il2cpp_runtime_invoke`); too-short bodies are refused.
+    - `il2cpp_runtime_invoke` detour lock race (abort) fixed.
+    - MonoMod/HarmonyX patches for .NET 9+ Mono (`External/patches/`): RuntimeLocalBuilder, `_dynamicILInfo`/`_mhandle`,
+      custom modifiers on imported methods.
+    - ClassInjector patches deferred to Start; each Il2CppInterop patch installed independently.
+    - Host Mono 10.0.16 build and Harmony harness test (`Runtime/tests/mono-harmony`).
+    - New checkpoints: invoke hook attached, first `il2cpp_runtime_invoke` call.
+
+    New APK. Host-verified only.
+
 ## Open blockers
 
 - The .NET 10 runtime starts Mono on the tablet (run 3); everything after `apply_mono_patches` is unconfirmed on a device, and the

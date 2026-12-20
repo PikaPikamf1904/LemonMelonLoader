@@ -10,6 +10,10 @@
 | `External/Il2CppInterop` | `8aee6ca` | LemonLoader/Il2CppInterop | Fork HEAD: Unity 6 protected-page fix, Unity 6.4 duplicate-type fix, stripping-crash patch. Needs AsmResolver beta.5 |
 | `External/Cpp2IL` | `558ddd9` | SamboyCoding/Cpp2IL | Newest commit with metadata v39 support that still uses AsmResolver 6.0.0-beta.5 and a Disarm build on nuget.org. Cpp2IL master (2026-11) needs Disarm `master.117`, which is not on nuget.org |
 
+`External/patches/MonoMod/0001-net9-mono-reflection-emit.patch` and `External/patches/HarmonyX/0001-net9-runtime-local-builder.patch`
+are applied on top of those commits by `tools/apply-submodule-patches.sh` (run by `tools/build.sh`); see
+ANDROID_VALIDATION.md "Fourth tablet run".
+
 Previously buildable set, kept for reference: Il2CppInterop `631db44` + Cpp2IL `3eb40ca` + AsmResolver beta.2 (no v39, no Unity 6.4 fix).
 
 ## Key NuGet packages

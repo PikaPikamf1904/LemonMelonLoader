@@ -67,6 +67,47 @@ namespace MelonLoader.Fixes
         private static MethodInfo _reportException;
         private static MethodInfo _reportException_Prefix;
 
+        internal sealed record PatchSpec(string Name, MethodBase Original, MethodInfo Prefix, MethodInfo Postfix, MethodInfo Transpiler);
+
+        private static PatchSpec[] _classInjectorPatches;
+
+        /// <summary>Installs the ClassInjector fixes. Called from Core.Start after Il2Cpp assembly generation and
+        /// before the support module injects its types. Does nothing if Install failed before preparing them.</summary>
+        internal static void InstallClassInjectorFixes()
+        {
+            var patches = _classInjectorPatches;
+            _classInjectorPatches = null;
+            if (patches != null)
+                PatchAll("Il2CppInterop ClassInjector fixes", patches);
+        }
+
+        /// <returns>The number of patches installed.</returns>
+        internal static int PatchAll(string group, IReadOnlyList<PatchSpec> patches)
+        {
+            int ok = 0;
+            foreach (var p in patches)
+            {
+                try
+                {
+                    MelonDebug.Msg($"Patching Il2CppInterop {p.Name}...");
+                    Core.HarmonyInstance.Patch(p.Original,
+                        p.Prefix != null ? new HarmonyMethod(p.Prefix) : null,
+                        p.Postfix != null ? new HarmonyMethod(p.Postfix) : null,
+                        p.Transpiler != null ? new HarmonyMethod(p.Transpiler) : null);
+                    ok++;
+                }
+                catch (Exception e)
+                {
+                    _logger.Error($"Failed to patch Il2CppInterop {p.Name}: {e}");
+                }
+            }
+            if (ok == patches.Count)
+                MelonDebug.Msg($"{group}: {ok}/{patches.Count} patches installed");
+            else
+                _logger.Warning($"{group}: {ok}/{patches.Count} patches installed");
+            return ok;
+        }
+
         internal static void Install()
         {
             try
@@ -173,57 +214,29 @@ namespace MelonLoader.Fixes
                 _rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix = thisType.GetMethod(nameof(RewriteGlobalContext_TryGetNewTypeForOriginal_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
                 _reportException_Prefix = thisType.GetMethod(nameof(ReportException_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
 
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.SystemTypeFromIl2CppType...");
-                Core.HarmonyInstance.Patch(_systemTypeFromIl2CppType,
-                    new HarmonyMethod(_systemTypeFromIl2CppType_Prefix), 
-                    null,
-                    new HarmonyMethod(_systemTypeFromIl2CppType_Transpiler));
+                // Each patch is installed on its own: one failure used to skip every patch after it.
+                // ClassInjector patches are deferred to InstallClassInjectorFixes (called from Core.Start once the
+                // Il2Cpp assemblies exist): Mono's JIT runs InjectorHelpers' static constructor while compiling the
+                // patched method, and that constructor needs Il2Cppmscorlib, which a first launch generates only in
+                // PreStart. A failed static constructor stays failed for the whole process.
+                _classInjectorPatches =
+                [
+                    new("ClassInjector.SystemTypeFromIl2CppType", _systemTypeFromIl2CppType, _systemTypeFromIl2CppType_Prefix, null, _systemTypeFromIl2CppType_Transpiler),
+                    new("ClassInjector.RegisterTypeInIl2Cpp", _registerTypeInIl2Cpp, null, null, _registerTypeInIl2Cpp_Transpiler),
+                    new("ClassInjector.IsTypeSupported", _isTypeSupported, null, null, _isTypeSupported_Transpiler),
+                    new("ClassInjector.RewriteType", _rewriteType, _rewriteType_Prefix, null, null),
+                    new("ClassInjector.ConvertMethodInfo", _convertMethodInfo, null, null, _convertMethodInfo_Transpiler),
+                ];
 
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.RegisterTypeInIl2Cpp...");
-                Core.HarmonyInstance.Patch(_registerTypeInIl2Cpp,
-                    null,
-                    null,
-                    new HarmonyMethod(_registerTypeInIl2Cpp_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.IsTypeSupported...");
-                Core.HarmonyInstance.Patch(_isTypeSupported,
-                    null,
-                    null,
-                    new HarmonyMethod(_isTypeSupported_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.RewriteType...");
-                Core.HarmonyInstance.Patch(_rewriteType,
-                    new HarmonyMethod(_rewriteType_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.ConvertMethodInfo...");
-                Core.HarmonyInstance.Patch(_convertMethodInfo,
-                    null,
-                    null,
-                    new HarmonyMethod(_convertMethodInfo_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ILGeneratorEx.EmitObjectToPointer...");
-                Core.HarmonyInstance.Patch(_emitObjectToPointer,
-                    new HarmonyMethod(_emitObjectToPointer_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.AddAssemblyContext...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_AddAssemblyContext,
-                    null, new HarmonyMethod(_rewriteGlobalContext_AddAssemblyContext_Postfix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.Dispose...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_Dispose,
-                    new HarmonyMethod(_rewriteGlobalContext_Dispose_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.GetNewAssemblyForOriginal...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_GetNewAssemblyForOriginal,
-                    new HarmonyMethod(_rewriteGlobalContext_GetNewAssemblyForOriginal_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.TryGetNewTypeForOriginal...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_TryGetNewTypeForOriginal,
-                    new HarmonyMethod(_rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop Il2CppDetourMethodPatcher.ReportException...");
-                Core.HarmonyInstance.Patch(_reportException,
-                    new HarmonyMethod(_reportException_Prefix));
+                PatchAll("Il2CppInterop generator and Harmony support fixes",
+                [
+                    new("ILGeneratorEx.EmitObjectToPointer", _emitObjectToPointer, _emitObjectToPointer_Prefix, null, null),
+                    new("RewriteGlobalContext.AddAssemblyContext", _rewriteGlobalContext_AddAssemblyContext, null, _rewriteGlobalContext_AddAssemblyContext_Postfix, null),
+                    new("RewriteGlobalContext.Dispose", _rewriteGlobalContext_Dispose, _rewriteGlobalContext_Dispose_Prefix, null, null),
+                    new("RewriteGlobalContext.GetNewAssemblyForOriginal", _rewriteGlobalContext_GetNewAssemblyForOriginal, _rewriteGlobalContext_GetNewAssemblyForOriginal_Prefix, null, null),
+                    new("RewriteGlobalContext.TryGetNewTypeForOriginal", _rewriteGlobalContext_TryGetNewTypeForOriginal, _rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix, null, null),
+                    new("Il2CppDetourMethodPatcher.ReportException", _reportException, _reportException_Prefix, null, null),
+                ]);
             }
             catch (Exception e)
             {

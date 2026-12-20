@@ -18,6 +18,22 @@ framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATIO
 guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
 Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
 
+## Fourth tablet run: Harmony on .NET 10 Mono, export-thunk hooks (fixed on the host, awaiting device confirmation)
+
+Managed Initialize now completes on the tablet. The run logged a Harmony `LocalBuilder` exception from
+`Il2CppInteropFixes.Install` and ended soon after Initialize. Found and fixed (ANDROID_VALIDATION.md "Fourth tablet
+run"):
+- Inline hooks on Unity 6's one-instruction export thunks (`il2cpp_resolve_icall`, `il2cpp_runtime_invoke`)
+  overwrote `il2cpp_alloc`/`il2cpp_free` and `il2cpp_runtime_class_init`/`object_init`. Hooks now follow the thunk.
+- A lock race in the `il2cpp_runtime_invoke` detour could abort.
+- Four Harmony/MonoMod failures on .NET 10 Mono, each reproduced on a host build of the device runtime:
+  abstract `LocalBuilder`, renamed `DynamicMethod` fields, lost `modreq`, and an eager static constructor that needs
+  `Il2Cppmscorlib`.
+
+Submodule fixes live in `External/patches/` (applied by `tools/build.sh`). Host Mono: `tools/build-host-mono.sh`, test
+`Runtime/tests/mono-harmony/run.sh`. Ask for `native-crash.log`, `previous-exit-info.txt` and `previous-logcat.txt` with
+every failed run.
+
 ## Third tablet run: Unity 6 later stages (fixed on the host, awaiting device confirmation)
 
 Run 2's fix is confirmed on the tablet: Mono initializes and NativeHost loads. The run then stopped at
@@ -90,6 +106,11 @@ is packaged when present (`tools/build-capstone.sh`). Practical steps: DEVICE_TE
 5. Restore CI (workflows were deleted upstream in this fork): run `tools/build.sh` + `tools/test.sh`.
 
 ## Gotchas
+
+- Do not commit inside `External/MonoMod` or `External/HarmonyX`: put changes in `External/patches/<submodule>/` (the
+  forks' commits cannot be pushed from here). `tools/apply-submodule-patches.sh --check` shows the state.
+- Desktop .NET tests run on CoreCLR 8. Reflection-emit and JIT behaviour of the device (.NET 10 Mono) differs; use
+  `tools/build-host-mono.sh` and `Runtime/tests/mono-harmony/run.sh`.
 
 - Commits here were authored as the environment's git identity. Commit `7355110` was amended once to fix authorship.
 - `rust-toolchain.toml` pins 1.97.0; rustup downloads it on first use.

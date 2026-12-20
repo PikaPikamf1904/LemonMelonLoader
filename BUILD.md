@@ -18,13 +18,15 @@ Set `DOTNET_ROOT` to the SDK folder. Without it MonoMod's IL patcher apphost can
 
 ```bash
 export ANDROID_NDK_HOME=$HOME/android/android-ndk-r28c DOTNET_ROOT=$HOME/.dotnet
-tools/build.sh Release      # submodules, MonoMod, managed projects, arm64 native libs + Dobby, ELF/NEEDED checks
+tools/build.sh Release      # submodules + External/patches, MonoMod, managed projects, arm64 native libs + Dobby, ELF/NEEDED checks
 tools/build-runtime.sh      # patched .NET 10.0.16 Mono runtime -> Output/Android/dotnet (about 2 min after first clone)
-tools/test.sh               # 44 host tests + quick benchmark equivalence check
+tools/build-host-mono.sh    # optional: the same Mono runtime for linux-x64 -> .build/host-mono (a few minutes)
+tools/test.sh               # host tests (Mono harness skipped without .build/host-mono) + quick benchmark check
 tools/test.sh --full        # full 1k..50k benchmark, writes Performance/Benchmarks/results/host-results.md
 ```
 
-`tools/build.sh` exits non-zero if `tools/verify-android-elf.sh` finds a non-AArch64 or non-16 KB-aligned library, or
+`tools/build.sh` applies `External/patches/<submodule>/*.patch` (`tools/apply-submodule-patches.sh`; skips patches
+already applied, fails on one that does not apply). `tools/build.sh` exits non-zero if `tools/verify-android-elf.sh` finds a non-AArch64 or non-16 KB-aligned library, or
 `tools/check-so-deps.sh` finds a NEEDED library that is neither an NDK system library nor packaged alongside.
 `tools/build-runtime.sh` clones dotnet/runtime v10.0.16 (blobless, ~1.2 GB) into `.build/`, applies
 `Runtime/patches/*.patch`, builds the `mono.runtime` and `host.native` subsets (patched `libcoreclr.so` and `libhostpolicy.so`) with the repo's own SDK (it unsets `DOTNET_ROOT`), and
