@@ -16,7 +16,7 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
 See ANDROID_VALIDATION.md. `tools/package.sh` builds a reproducible developer package, `tools/verify-package.sh`
 validates it (passes on the real tarball; tamper test fails as expected). `tools/device/*` are the on-device scripts,
 tested against a fake adb only. NeonDrop (MIT) is the chosen fixture. Capstone: the default ARM64 path does not use it; an optional Android 4.0.2 build
-is packaged when present (`tools/build-capstone.sh`). Practical steps: DEVICE_TESTING.md. Open: signal-handler findings are modelled, not fixed.
+is packaged when present (`tools/build-capstone.sh`). Practical steps: DEVICE_TESTING.md (tablet-only section first). Patched APK: `tools/apk/build-test-apk.sh` (static checks only). Open: signal-handler findings are modelled, not fixed.
 
 ## .NET 10 runtime (done on the host, unverified on a device)
 

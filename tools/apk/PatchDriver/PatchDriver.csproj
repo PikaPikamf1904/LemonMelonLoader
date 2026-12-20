@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless driver for LemonLoader's MelonLoaderInstaller (GPL-3.0, fetched at a pinned commit by
+       tools/apk/build-test-apk.sh and never committed here). This file only calls its public API. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(InstallerDir)/Core/MelonLoader.Installer.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -58,6 +58,19 @@ Release APKs are not debuggable. LemonLoader's installer (a separate repository)
 Installer behaviour was researched, not run; the runtime version string inside its data pack (8.0.6 vs 10.0.16) is
 unverified.
 
+## 2b. Patched test APK
+
+`tools/apk/build-test-apk.sh` patches the fixture with this repo's package using LemonLoader's MelonLoaderInstaller
+(GPL-3.0, cloned at pinned commit `ac443fc` into `.build/`, never committed) through a small driver
+(`tools/apk/PatchDriver`). It supplies the Unity 6000.4.2f1 `libunity.so` (pinned SHA-256) itself, because the
+installer's download step disables TLS validation and its version detection cannot read Unity 6 data. Output:
+`Output/NeonDrop-patched.apk`, signed v2 with a fresh throwaway certificate (so each build has a different hash).
+`tools/apk/verify-apk.sh` runs Android's `apksig` verifier (pinned jar from Google Maven), checks manifest
+(`debuggable`, `extractNativeLibs`), and that the runtime, Bootstrap, main and Dobby libraries inside the APK are
+byte-identical to the verified package. The installer also adds storage and microphone permissions and
+`requestLegacyExternalStorage`. Libraries inside the APK are deflated, which works because `extractNativeLibs=true`.
+Static checks only: **not installed or run anywhere yet.**
+
 ## 3. Device testing
 
 Step-by-step instructions for NeonDrop: **DEVICE_TESTING.md**.

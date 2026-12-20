@@ -1,5 +1,28 @@
 # Device testing with the NeonDrop fixture
 
+## Tablet only (no computer)
+
+`Output/NeonDrop-patched.apk` is a private test build made by `tools/apk/build-test-apk.sh` (NeonDrop, MIT, patched with
+this repo's LemonLoader package; debuggable; signed with a throwaway certificate). Static checks passed
+(`tools/apk/verify-apk.sh`); **it has not been run on any device yet.**
+
+1. Check the file first: a file-manager "checksum/properties" feature or any SHA-256 app must show the same SHA-256 the
+   build reported. A different hash means a different or damaged file; do not install it.
+2. Allow installs from your file manager or browser (Settings, Apps, Special access, Install unknown apps), open the
+   APK and install. If Android says the app conflicts with an installed NeonDrop, uninstall the old one first.
+3. The app asks for storage and microphone permissions (the installer adds them). Grant them. The loader writes to
+   `/sdcard/MelonLoader/`, so also open Settings, Apps, NeonDrop, Permissions and allow **All files access** if it is offered.
+4. Launch NeonDrop. The first start copies about 100 MB of loader files and can take a minute; later starts are quick.
+   Play for a minute, then close the app.
+5. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/` and look at `Latest.log` and
+   `Latest-Bootstrap.log`. Good signs (text to search for): `Invoking LoadStage1`, `Invoking LoadStage2`,
+   `Applying Mono runtime patches`, `Installed thread checker`, `Initialized JNI`. Send me both logs, plus what you saw
+   on screen (crash, black screen, plays normally). The logs contain no personal data.
+6. If the app crashes at launch with no `MelonLoader` folder created, tell me the Android version and whether the tablet
+   uses 16 KB pages (Settings, About, may be listed under developer options).
+
+The sections below need a computer with adb and are optional.
+
 **Status: none of these steps has been run on a device.** The scripts are tested against a fake adb only. Report
 results as PENDING until you have run them. Everything below is run by you, on your own device; the tools never
 install or uninstall an APK and never clear app data.

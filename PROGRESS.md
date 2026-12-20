@@ -39,6 +39,8 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
 10. Packaging, verifier, device scripts, fixture fetcher, signal-model harness, ANDROID_VALIDATION.md.
 
+11. Patched NeonDrop test APK build and verification scripts (`tools/apk/`); APK delivered privately; not run on a device.
+
 ## Open blockers
 
 - The .NET 10 runtime layout builds and passes the static checks, but nobody has started it on Android, and the

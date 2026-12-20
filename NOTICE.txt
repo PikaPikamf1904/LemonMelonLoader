@@ -13,3 +13,6 @@
      tools/build-capstone.sh; licence files are copied verbatim into any package that includes it.
    - NeonDrop v1.0.0 (https://github.com/alitutkac/NeonDrop, MIT) is downloaded by tools/fixtures/fetch-fixture.sh as a
      test fixture and is not redistributed in this repository or in the package.
+   - MelonLoaderInstaller (https://github.com/LemonLoader/MelonLoaderInstaller, GPL-3.0) is cloned at a pinned commit by
+     tools/apk/build-test-apk.sh to patch the test APK. It is used as a separate tool; its code is not included here.
+   - Android apksig (Apache-2.0) is downloaded from Google's Maven by tools/apk/verify-apk.sh for verification only.
