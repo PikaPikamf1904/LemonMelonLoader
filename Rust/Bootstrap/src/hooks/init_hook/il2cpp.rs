@@ -1,6 +1,11 @@
 use std::{ffi::c_char, sync::RwLock, ptr::null_mut, fs, env, path::Path};
 
 use lazy_static::lazy_static;
+
+#[cfg(target_os = "android")]
+use crate::utils::crash_capture::checkpoint;
+#[cfg(not(target_os = "android"))]
+fn checkpoint(_: &'static str) {}
 use unity_rs::il2cpp::types::Il2CppDomain;
 
 use crate::{
@@ -39,9 +44,12 @@ fn detour_inner(name: *const c_char) -> Result<*mut Il2CppDomain, DynErr> {
     );
 
     let trampoline = INIT_HOOK.try_read()?;
+    checkpoint("il2cpp_init detour: calling the original il2cpp_init");
     let domain = trampoline(name);
+    checkpoint("il2cpp_init returned; starting the .NET runtime");
 
     crate::base_assembly::init(crate::runtime!()?)?;
+    checkpoint(".NET runtime and MelonLoader initialized");
 
     debug!("Detaching hook from il2cpp_init")?;
     trampoline.unhook()?;

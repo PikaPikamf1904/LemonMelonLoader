@@ -43,9 +43,14 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
 12. Framework resolution fix (deps.json), layout checker, host diagnostics and hostfxr trace, regression tests; new APK. Host-verified only.
 
+13. Second tablet failure (black screen after hostfxr): truncated `HOST_RUNTIME_CONTRACT` pointer crashes .NET 10 Mono in
+    `coreclr_initialize`. Runtime patches 0002 (hostpolicy buffer, same fix as upstream main) and 0003 (Mono validates
+    the pointer); always-written startup checkpoints; crash capture (native-crash.log, previous-exit-info, tombstone,
+    logcat); signal-safe thread checker; new APK. Host-verified only.
+
 ## Open blockers
 
-- The .NET 10 runtime layout builds and passes the static checks, but nobody has started it on Android, and the
+- The .NET 10 runtime gets past framework resolution on the tablet; the coreclr_initialize fix is unconfirmed on a device, and the
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
 - Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
 - Device-run scripts are only tested against a fake adb.

@@ -562,6 +562,19 @@ else
       failed "dotnet/ framework layout: $(tr '\n' ';' <<< "$layout_out")"
     fi
 
+    # hostpolicy must carry Runtime/patches/0002 (stock 10.0.16 truncates tagged Android pointers -> Mono crash)
+    hp="$(ls "$PKG"/dotnet/shared/Microsoft.NETCore.App/*/libhostpolicy.so 2>/dev/null | head -1)"
+    if [ -z "$hp" ]; then
+      failed "dotnet/ has no shared/Microsoft.NETCore.App/*/libhostpolicy.so"
+    else
+      hp_rc=0; hp_out="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-hostpolicy-contract.py" "$hp" 2>&1)" || hp_rc=$?
+      case "$hp_rc" in
+        0) pass "libhostpolicy.so formats HOST_RUNTIME_CONTRACT into a 19-byte buffer (patch 0002)" ;;
+        1) failed "$hp_out" ;;
+        *) echo "NOTE: libhostpolicy.so not checked for patch 0002 (not an analyzable arm64 ELF): $hp_out" ;;
+      esac
+    fi
+
     # host/fxr version equals shared runtime version
     fxr_root="$PKG/dotnet/host/fxr"
     shopt -s nullglob

@@ -18,6 +18,15 @@ framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATIO
 guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
 Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
 
+## Second tablet run: crash in coreclr_initialize (fixed on the host, awaiting device confirmation)
+
+Framework resolution now works on the tablet (hostfxr trace: 8.0.0 rolls forward to 10.0.16), then the app closes with a
+black screen right after hostpolicy's `CoreCLR path = ...` line. Cause (ANDROID_VALIDATION.md): hostpolicy prints the
+`HOST_RUNTIME_CONTRACT` pointer into an 18-byte buffer, so a tagged Android heap pointer loses its last hex digit (the
+trace shows `0xb400007353583f1`, 15 digits), and .NET 10 Mono dereferences it. Fixed by Runtime/patches 0002 and 0003.
+The bootstrap now writes `[Checkpoint]` lines and crash files (DEVICE_TESTING.md step 6). Next: install the new APK,
+launch twice if it fails, send the files listed there.
+
 ## Packaging and validation (host-verified, device PENDING)
 
 See ANDROID_VALIDATION.md. `tools/package.sh` builds a reproducible developer package, `tools/verify-package.sh`

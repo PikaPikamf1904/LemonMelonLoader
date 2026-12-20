@@ -63,6 +63,52 @@ Tests: `tools/test-framework-layout.sh` (13, includes the host hostfxr reproduct
 (19 Rust unit tests), `tools/test-package.sh` (28). **Not verified:** Android execution; whether later startup stages
 (IL2CPP init, MelonLoader stages) work on the tablet.
 
+### Crash in coreclr_initialize (second tablet run) and fix
+
+Symptom: black screen, app closes. `Latest-Bootstrap.log` stops after `APK assets copied!` (the `[Dotnet]` lines were
+`debug!` level, written only with `--melonloader.debug`). `hostfxr-trace.log` shows framework resolution succeeding
+(8.0.0 -> 10.0.16), `hostfxr_get_runtime_delegate`, the runtime properties, and ends at
+`CoreCLR path = '.../10.0.16/libcoreclr.so'`; hostpolicy traces nothing after a successful `coreclr_t::create`, so the
+process died inside dlopen/`coreclr_initialize` or later.
+
+Evidence in the trace: `Property HOST_RUNTIME_CONTRACT = 0xb400007353583f1` has 15 hex digits. hostpolicy
+(`hostpolicy_context.cpp`) formats `&host_contract` with `snprintf(buffer, ARRAY_SIZE(buffer), "0x%zx")` into
+`buffer[STRING_LENGTH("0xffffffffffffffff")]` = 18 bytes, leaving no room for the terminator, so a 16-digit pointer
+loses its last digit. On Android arm64 every scudo heap pointer carries the `0xb4` tag byte and has 16 digits; desktop
+pointers have at most 12 and fit, which is why this never shows elsewhere. .NET 10 Mono's `parse_properties`
+(`monovm.c`) parses the value with `strtoull` and reads `contract->pinvoke_override` (offset 0x20); the shipped
+libcoreclr.so does `ldr x8, [x0, #0x20]` on it unchecked, and `0x0b400007353583f1` is not a valid user address
+(bits 48-55 set), so it faults. .NET 8 Mono never read `HOST_RUNTIME_CONTRACT` (diff of monovm.c 8.0.6 vs 10.0.16), and
+the 8.0.6 hostpolicy has the same short buffer, which is why LemonLoader's 8.0.6 runtime was not affected. dotnet/runtime
+`main` has the identical fix (`STRING_LENGTH(...) + 1`).
+
+Fix: `Runtime/patches/0002` (hostpolicy buffer + 1; `build-runtime.sh` now builds `host.native` and ships the
+patched `libhostpolicy.so`) and `0003` (Mono rejects a contract value that is not a plausible, aligned user-space
+pointer instead of dereferencing it; Mono only uses `pinvoke_override` from it, which hostpolicy sets for single-file
+bundles only). `tools/check-hostpolicy-contract.py` reads the size argument from the binary (stock 18, patched 19) and is
+run by `build-runtime.sh`, `verify-package.sh` and `verify-apk.sh`. `Runtime/tests/runtime-contract/test.sh`
+reproduces the truncation with the device value and runs Mono's check (extracted from patch 0003).
+
+Ruled out on the host, before this: missing Mono exports (all 36 that unity-rs and the bootstrap look up exist in both
+the 8.0.6 and 10.0.16 libcoreclr), the Lemon signal patch (identical to 8.0.6), and ICU loading (same code in 8 and 10).
+Not tested without evidence: the signal-handler hazards in Runtime/patches/REVIEW-0001.md. The crash happens before
+Mono installs its handlers. Other runtime differences from LemonLoader's 8.0.6 build: theirs is unoptimized Debug
+(clang 17, 4 KB pages), ours is Release (clang 19, 16 KB).
+
+Diagnostics added (always on, written next to the Bootstrap log; DEVICE_TESTING.md step 6):
+- `[Checkpoint]` Info lines around every native step: libhostfxr load, framework resolution, runtime delegate
+  (libcoreclr load + Mono init), NativeHost load, Mono patches, LoadStage1/2 and Initialize.
+- A fatal-signal reporter (`native-crash.log`) that chains to the previous handler, so debuggerd still writes the
+  tombstone.
+- At the next launch: `previous-exit-info.txt` (ApplicationExitInfo), `previous-exit-trace.bin` (tombstone protobuf,
+  Android 12+), `previous-logcat.txt`.
+- `Previous-Bootstrap.log` keeps the last run's log.
+
+The thread checker (`mono_check_thread`), which runs inside Mono's suspend-signal handler, no longer allocates, logs or
+panics; behaviour is unchanged. Tests: `Runtime/tests/runtime-contract/test.sh` (15), `tools/test-host-diag.sh` (27),
+`tools/test-package.sh` (28). **Not verified:** that the tablet now starts; the crash reporter and exit-info dump
+running on Android (compile-checked only).
+
 ## 2. Test fixture
 
 `tools/fixtures/fetch-fixture.sh` downloads **NeonDrop v1.0.0** (MIT licence, verified from the repository's LICENSE

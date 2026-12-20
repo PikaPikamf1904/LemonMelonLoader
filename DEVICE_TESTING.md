@@ -4,7 +4,8 @@
 
 `Output/NeonDrop-patched.apk` is a private test build made by `tools/apk/build-test-apk.sh` (NeonDrop, MIT, patched with
 this repo's LemonLoader package; debuggable; signed with a throwaway certificate). Static checks passed
-(`tools/apk/verify-apk.sh`); **the fix for the first tablet failure (framework resolution) is verified on the host only and has not been confirmed on a device.**
+(`tools/apk/verify-apk.sh`). The framework-resolution fix is confirmed on the tablet. **The fix for the second failure
+(black screen, crash in `coreclr_initialize`, see ANDROID_VALIDATION.md) is verified on the host only.**
 
 0. **Updating from an earlier test APK:** uninstall the old NeonDrop first (each build is signed with a new throwaway
    certificate, so Android refuses to update over it). Then, in the file manager, delete the folder
@@ -17,18 +18,25 @@ this repo's LemonLoader package; debuggable; signed with a throwaway certificate
    `/sdcard/MelonLoader/`, so also open Settings, Apps, NeonDrop, Permissions and allow **All files access** if it is offered.
 4. Launch NeonDrop. The first start copies about 100 MB of loader files and can take a minute; later starts are quick.
    Play for a minute, then close the app.
-5. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/`. Files there:
-   - `Latest-Bootstrap.log`: native startup log. It now lists the .NET layout the host sees (lines starting
-     `[Dotnet]`), e.g. `framework Microsoft.NETCore.App/10.0.16: complete`, the requested framework and rollForward
-     policy, and on a host failure the hosting status code (`hosting status 0x...`) with a hint.
-   - `hostfxr-trace.log`: hostfxr's own verbose trace of framework resolution (written every start, replaced each run).
-     If startup fails again, this file says why, e.g. `Ignoring FX version [10.0.16] without .deps.json`.
+5. **If it closes or shows a black screen: launch it a second time** (and let it close again if it does). The second
+   launch writes what Android recorded about the first crash. Nothing else needs to be done.
+6. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/` and send me every file
+   from this list that exists (all are text, except the `.bin`, and hold no personal data):
+   - `Latest-Bootstrap.log` and `Previous-Bootstrap.log`: native startup log of this launch and of the one before.
+     Lines `[Checkpoint] ...` mark each native startup step, so the last checkpoint shows where a crash happened.
+   - `native-crash.log` / `native-crash.previous.log`: written by the loader's own crash reporter at the moment of a
+     native crash: signal, fault address, registers, last checkpoint and a backtrace with library offsets.
+   - `previous-exit-info.txt`: Android's record of how the previous launches ended (Android 11+), e.g.
+     `reason 5 CRASH_NATIVE, status 11 (SIGSEGV)` or `reason 1 EXIT_SELF`.
+   - `previous-exit-trace.bin`: Android's crash report (tombstone) for the previous native crash (Android 12+).
+   - `previous-logcat.txt`: the app's own system log lines, including the previous run's (Mono and libc messages).
+   - `hostfxr-trace.log`: hostfxr's trace of the .NET host (framework resolution and runtime properties).
    - `Latest.log`: managed loader log (only exists if startup got that far).
-   Good signs in `Latest-Bootstrap.log`: `hostfxr_initialize_for_runtime_config succeeded`, `Invoking LoadStage1`,
-   `Invoking LoadStage2`, `Applying Mono runtime patches`, `Installed thread checker`; in `Latest.log`: `Initialized JNI`.
-6. If it fails again, send me `Latest-Bootstrap.log` and `hostfxr-trace.log` (both are text, no personal data), what you
-   saw on screen, and the Android version. Tracing can be switched off with the launch option
-   `--melonloader.nohosttrace` (not needed for normal testing).
+   Good signs in `Latest-Bootstrap.log`: `[Checkpoint] runtime delegate ready (libcoreclr.so loaded, Mono initialized)`,
+   `[Checkpoint] invoking LoadStage2`, `[Checkpoint] .NET runtime and MelonLoader initialized`; in `Latest.log`:
+   `Initialized JNI`. Also say what you saw on screen and the Android version.
+   Launch options `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
+   off (not needed for normal testing).
 
 The sections below need a computer with adb and are optional.
 

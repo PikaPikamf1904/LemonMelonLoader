@@ -7,8 +7,11 @@
 #                                              libcoreclr.so, System.Private.CoreLib.dll, *.dll, lib*.so}
 #
 # Everything comes from the stock Microsoft.NETCore.App.Runtime.linux-bionic-arm64 pack (nuget.org), except
-# libcoreclr.so, which is rebuilt from dotnet/runtime with Runtime/patches applied. The patch only changes Mono's
-# thread-suspend signal handling, so the stock System.Private.CoreLib.dll still matches.
+# libcoreclr.so and libhostpolicy.so, which are rebuilt from dotnet/runtime with Runtime/patches applied:
+#   0001  Mono thread-suspend signal multiplexing with IL2CPP (LemonLoader)
+#   0002  hostpolicy: HOST_RUNTIME_CONTRACT buffer one character short (truncated tagged pointers on Android)
+#   0003  Mono: ignore an implausible HOST_RUNTIME_CONTRACT value instead of dereferencing it
+# None of them changes managed code, so the stock System.Private.CoreLib.dll still matches.
 #
 # Usage: tools/build-runtime.sh [output-dir]      (default: Output/Android/dotnet)
 # Needs: ANDROID_NDK_HOME (r28+), git, curl, unzip, cmake, ninja, python3; ~2 GB disk and network on first run.
@@ -41,6 +44,10 @@ echo "== build mono.runtime ($RID)"
 (cd "$SRC" && env -u DOTNET_ROOT ./build.sh mono.runtime -os linux-bionic -arch arm64 -c Release)
 CORECLR="$SRC/artifacts/bin/mono/linux.arm64.Release/libcoreclr.so"
 
+echo "== build host.native ($RID)"
+(cd "$SRC" && env -u DOTNET_ROOT ./build.sh host.native -os linux-bionic -arch arm64 -c Release)
+HOSTPOLICY="$SRC/artifacts/bin/$RID.Release/corehost/libhostpolicy.so"
+
 echo "== stock runtime pack $VERSION"
 PACK="$WORK/pack"
 if [ ! -d "$PACK/runtimes" ]; then
@@ -64,9 +71,10 @@ for manifest in Microsoft.NETCore.App.deps.json Microsoft.NETCore.App.runtimecon
   [ -f "$MANAGED/$manifest" ] || { echo "runtime pack is missing $manifest" >&2; exit 1; }
   cp "$MANAGED/$manifest" "$FX/"
 done
-cp "$NATIVE/System.Private.CoreLib.dll" "$NATIVE/libhostpolicy.so" "$FX/"
+cp "$NATIVE/System.Private.CoreLib.dll" "$FX/"
 cp "$NATIVE"/libSystem.*.so "$FX/"
 cp "$CORECLR" "$FX/libcoreclr.so"
+cp "$HOSTPOLICY" "$FX/libhostpolicy.so"
 
 echo "== verify"
 "$ROOT/tools/check-framework-layout.py" "$OUT"
@@ -77,4 +85,6 @@ exports="$("$nm" -D --defined-only "$FX/libcoreclr.so")"   # captured first: gre
 for sym in mono_melonloader_set_thread_checker mono_melonloader_thread_suspend_reload; do
   grep -q " $sym\$" <<< "$exports" || { echo "missing export $sym" >&2; exit 1; }
 done
-echo "built $OUT (runtime $VERSION, patched libcoreclr.so)"
+# Patch 0002: snprintf must get a 19-byte buffer ("0x" + 16 hex digits + NUL) for the contract pointer.
+"$ROOT/tools/check-hostpolicy-contract.py" "$FX/libhostpolicy.so"
+echo "built $OUT (runtime $VERSION, patched libcoreclr.so and libhostpolicy.so)"

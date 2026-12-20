@@ -32,6 +32,7 @@ pairs = [("lib/arm64-v8a/libBootstrap.so", "jniLibs/arm64-v8a/libBootstrap.so"),
          ("lib/arm64-v8a/libmain.so", "jniLibs/arm64-v8a/libmain.so"),
          ("lib/arm64-v8a/libdobby.so", "jniLibs/arm64-v8a/libdobby.so"),
          ("assets/dotnet/shared/Microsoft.NETCore.App/10.0.16/libcoreclr.so", "dotnet/shared/Microsoft.NETCore.App/10.0.16/libcoreclr.so"),
+         ("assets/dotnet/shared/Microsoft.NETCore.App/10.0.16/libhostpolicy.so", "dotnet/shared/Microsoft.NETCore.App/10.0.16/libhostpolicy.so"),
          ("assets/dotnet/host/fxr/10.0.16/libhostfxr.so", "dotnet/host/fxr/10.0.16/libhostfxr.so")]
 for a, p in pairs:
     assert sha(z.read(a)) == sha(open(pkgdir + "/" + p, "rb").read()), "differs from package: " + a
@@ -47,6 +48,10 @@ with tempfile.TemporaryDirectory() as td:
     r = subprocess.run([sys.executable, "-I", here + "/../check-framework-layout.py", os.path.join(td, "dotnet")], capture_output=True, text=True)
     assert r.returncode == 0, "framework layout inside the APK: " + (r.stdout + r.stderr).strip()
     print("  framework layout inside the APK:", r.stdout.strip())
+    hp = os.path.join(td, "dotnet/shared/Microsoft.NETCore.App/10.0.16/libhostpolicy.so")
+    r = subprocess.run([sys.executable, "-I", here + "/../check-hostpolicy-contract.py", hp], capture_output=True, text=True)
+    assert r.returncode == 0, "hostpolicy inside the APK: " + (r.stdout + r.stderr).strip()
+    print("  hostpolicy inside the APK:", r.stdout.strip().split(": ", 1)[-1])
     for f in ("Microsoft.NETCore.App.deps.json", "Microsoft.NETCore.App.runtimeconfig.json"):
         a = "assets/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f
         assert sha(z.read(a)) == sha(open(pkgdir + "/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f, "rb").read()), "differs from package: " + a

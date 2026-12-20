@@ -46,9 +46,9 @@ macro_rules! log_path {
 pub fn init() -> Result<(), DynErr> {
     let log_file = log_path!();
 
-    if log_file.exists() {
-        std::fs::remove_file(log_file).map_err(|_| LogError::FailedToDeleteOldLog)?;
-    }
+    // Keep the previous run's log (Previous-Bootstrap.log): after a crash the user often relaunches before copying it.
+    let previous = log_file.with_file_name(crate::utils::crash_format::PREVIOUS_BOOTSTRAP_LOG);
+    crate::utils::crash_format::rotate(&log_file, &previous).map_err(|_| LogError::FailedToDeleteOldLog)?;
 
     Ok(())
 }

@@ -27,7 +27,7 @@ tools/test.sh --full        # full 1k..50k benchmark, writes Performance/Benchma
 `tools/build.sh` exits non-zero if `tools/verify-android-elf.sh` finds a non-AArch64 or non-16 KB-aligned library, or
 `tools/check-so-deps.sh` finds a NEEDED library that is neither an NDK system library nor packaged alongside.
 `tools/build-runtime.sh` clones dotnet/runtime v10.0.16 (blobless, ~1.2 GB) into `.build/`, applies
-`Runtime/patches/*.patch`, builds the `mono.runtime` subset with the repo's own SDK (it unsets `DOTNET_ROOT`), and
+`Runtime/patches/*.patch`, builds the `mono.runtime` and `host.native` subsets (patched `libcoreclr.so` and `libhostpolicy.so`) with the repo's own SDK (it unsets `DOTNET_ROOT`), and
 combines the result with the stock `Microsoft.NETCore.App.Runtime.linux-bionic-arm64` pack from nuget.org.
 
 ## Outputs

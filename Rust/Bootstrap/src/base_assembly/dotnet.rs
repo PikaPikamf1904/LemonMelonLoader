@@ -5,11 +5,11 @@ use unity_rs::{il2cpp::types::Il2CppThread, runtime::Runtime};
 use std::{
     ffi::{c_char, c_void},
     ptr::{addr_of, addr_of_mut, null_mut},
-    sync::RwLock,
+    sync::{atomic::{AtomicUsize, Ordering}, RwLock},
 };
 
 use crate::{
-    core_android, debug, errors::{dotneterr::DotnetErr, DynErr}, icalls, logging::logger, melonenv, utils::{self, strings::wide_str}
+    core_android, utils::crash_capture::checkpoint, errors::{dotneterr::DotnetErr, DynErr}, icalls, logging::logger, melonenv, utils::{self, strings::wide_str}
 };
 
 /// These are functions that MelonLoader.NativeHost.dll will fill in, once we call LoadStage1.
@@ -60,20 +60,20 @@ fn log_host_diagnostics(dotnet_path: &std::path::Path, runtime_dir: &std::path::
         for (key, value) in host_diag::trace_env(&trace_file) {
             std::env::set_var(key, value);
         }
-        let _ = debug!("[Dotnet] hostfxr trace: {}", trace_file.display());
+        crate::log!("[Dotnet] hostfxr trace: {}", trace_file.display());
     } else {
-        let _ = debug!("[Dotnet] hostfxr trace not enabled by the bootstrap");
+        crate::log!("[Dotnet] hostfxr trace not enabled by the bootstrap");
     }
 
     for line in host_diag::describe_layout(dotnet_path) {
-        let _ = debug!("[Dotnet] {line}");
+        crate::log!("[Dotnet] {line}");
     }
-    let _ = debug!("[Dotnet] managed runtime dir: {}", runtime_dir.display());
+    crate::log!("[Dotnet] managed runtime dir: {}", runtime_dir.display());
     for line in host_diag::describe_runtimeconfig(config_path) {
-        let _ = debug!("[Dotnet] {line}");
+        crate::log!("[Dotnet] {line}");
     }
     if let Ok(v) = std::env::var("MELONLOADER_DOTNET_VERSION") {
-        let _ = debug!("[Dotnet] MELONLOADER_DOTNET_VERSION={v}");
+        crate::log!("[Dotnet] MELONLOADER_DOTNET_VERSION={v}");
     }
 }
 
@@ -94,13 +94,15 @@ pub fn init() -> Result<(), DynErr> {
     log_host_diagnostics(&dotnet_path, &runtime_dir, &config_path);
 
     let hostfxr_path = utils::dotnet_version::select(&dotnet_path, "host/fxr")?.join("libhostfxr.so");
-    let _ = debug!("[Dotnet] selected hostfxr: {}", hostfxr_path.display());
+    crate::log!("[Dotnet] selected hostfxr: {}", hostfxr_path.display());
+    checkpoint("loading libhostfxr.so");
     let hostfxr = Hostfxr::load_from_path(hostfxr_path).map_err(|_| DotnetErr::FailedHostFXRLoad)?;
 
     if !config_path.exists() {
         return Err(DotnetErr::RuntimeConfig.into());
     }
 
+    checkpoint("hostfxr_initialize_for_runtime_config (framework resolution)");
     let context = match hostfxr.initialize_for_runtime_config_with_dotnet_root(
         utils::strings::pdcstr(config_path)?,
         utils::strings::pdcstr(dotnet_path.to_path_buf())?,
@@ -111,16 +113,28 @@ pub fn init() -> Result<(), DynErr> {
             return Err(e.into());
         }
     };
-    let _ = debug!("[Dotnet] hostfxr_initialize_for_runtime_config succeeded");
+    crate::log!("[Dotnet] hostfxr_initialize_for_runtime_config succeeded");
 
-    let loader = context.get_delegate_loader_for_assembly(utils::strings::pdcstr(
-        runtime_dir.join("MelonLoader.NativeHost.dll"),
-    )?)?;
+    // hostfxr_get_runtime_delegate: hostpolicy dlopens libcoreclr.so and calls coreclr_initialize (Mono startup).
+    checkpoint("hostfxr_get_runtime_delegate: loading libcoreclr.so and initializing the Mono runtime");
+    let loader = context
+        .get_delegate_loader_for_assembly(utils::strings::pdcstr(runtime_dir.join("MelonLoader.NativeHost.dll"))?)
+        .map_err(|e| {
+            log_hosting_error("hostfxr_get_runtime_delegate", &e);
+            e
+        })?;
+    checkpoint("runtime delegate ready (libcoreclr.so loaded, Mono initialized)");
 
-    let init = loader.get_function_with_unmanaged_callers_only::<fn(*mut HostImports)>(
-        pdcstr!("MelonLoader.NativeHost.NativeEntryPoint, MelonLoader.NativeHost"),
-        pdcstr!("LoadStage1"),
-    )?;
+    checkpoint("loading MelonLoader.NativeHost.dll and resolving LoadStage1");
+    let init = loader
+        .get_function_with_unmanaged_callers_only::<fn(*mut HostImports)>(
+            pdcstr!("MelonLoader.NativeHost.NativeEntryPoint, MelonLoader.NativeHost"),
+            pdcstr!("LoadStage1"),
+        )
+        .map_err(|e| {
+            let _ = crate::error!("[Dotnet] resolving LoadStage1 failed: {e}");
+            e
+        })?;
 
     let mut imports = HostImports {
         load_assembly_get_ptr: |_, _, _, _| {},
@@ -137,13 +151,14 @@ pub fn init() -> Result<(), DynErr> {
         get_package_name: crate::melonenv::paths::get_package_name_raw,
     };
 
+    checkpoint("applying Mono runtime patches");
     apply_mono_patches()?;
 
-    debug!("[Dotnet] Invoking LoadStage1")?;
+    checkpoint("invoking LoadStage1 (managed)");
     //MelonLoader.NativeHost will fill in the HostImports struct with pointers to functions
     init(addr_of_mut!(imports));
 
-    debug!("[Dotnet] Reloading NativeHost into correct load context and getting LoadStage2 pointer")?;
+    checkpoint("reloading NativeHost into its load context and resolving LoadStage2");
 
     //a function pointer to be filled
     let mut init_stage_two = null_mut::<c_void>();
@@ -157,7 +172,7 @@ pub fn init() -> Result<(), DynErr> {
         addr_of_mut!(init_stage_two),
     );
 
-    debug!("[Dotnet] Invoking LoadStage2")?;
+    checkpoint("invoking LoadStage2 (managed)");
 
     //turn the function pointer into a function we can invoke
     let init_stage_two: fn(*mut HostImports, *mut HostExports) =
@@ -168,6 +183,7 @@ pub fn init() -> Result<(), DynErr> {
         Err("Failed to get HostImports::Initialize!")?
     }
 
+    checkpoint("invoking HostImports.Initialize (managed)");
     (imports.initialize)();
 
     *IMPORTS.try_write()? = imports;
@@ -192,7 +208,7 @@ pub fn start() -> Result<(), DynErr> {
 }
 
 fn apply_mono_patches() -> Result<(), DynErr> {
-    debug!("[Dotnet] Applying Mono runtime patches")?;
+    crate::log!("[Dotnet] Applying Mono runtime patches");
 
     let lib = crate::mono_lib!()?;
     
@@ -203,18 +219,24 @@ fn apply_mono_patches() -> Result<(), DynErr> {
     let all = std::ffi::CString::new("all").unwrap();
     set_mask_string(all.as_ptr());
 
-    debug!("[Dotnet] Enabled Mono logging")?;
+    crate::log!("[Dotnet] Enabled Mono logging");
 
     type MonoUnhandledExceptionFunc = Option<unsafe extern "C" fn(exc: *mut unity_rs::mono::types::MonoObject, user_data: *mut c_void)>;
     let install_unhandled_exception_hook = unsafe { std::mem::transmute::<*mut c_void, fn(MonoUnhandledExceptionFunc, *mut c_void)>(lib.get_export_ptr("mono_install_unhandled_exception_hook")?) };
     install_unhandled_exception_hook(Some(mono_unhandled_exception), null_mut());
 
-    debug!("[Dotnet] Installed unhandled exception hook")?;
+    crate::log!("[Dotnet] Installed unhandled exception hook");
 
-    let thread_suspend_reload = lib.exports.mono_melonloader_set_thread_checker.as_ref().unwrap();
-    thread_suspend_reload(mono_check_thread);
+    // The checker runs inside Mono's suspend-signal handler, so it must not allocate, log or panic. Resolve the IL2CPP
+    // export here, outside signal context.
+    let attached_threads = crate::runtime!()?.get_export_ptr("il2cpp_thread_get_all_attached_threads")?;
+    IL2CPP_GET_ATTACHED_THREADS.store(attached_threads as usize, Ordering::SeqCst);
 
-    debug!("[Dotnet] Installed thread checker")?;
+    let set_thread_checker = lib.exports.mono_melonloader_set_thread_checker.as_ref()
+        .ok_or("libcoreclr.so has no mono_melonloader_set_thread_checker (runtime built without the Lemon patch)")?;
+    set_thread_checker(mono_check_thread);
+
+    crate::log!("[Dotnet] Installed thread checker");
 
     Ok(())
 }
@@ -230,21 +252,36 @@ unsafe extern "C" fn mono_unhandled_exception(exc: *mut unity_rs::mono::types::M
     print_unhandled_exception(exc);
 }
 
+/// `il2cpp_thread_get_all_attached_threads`, resolved by `apply_mono_patches` before the checker is installed.
+static IL2CPP_GET_ATTACHED_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Thread checker for the Lemon Mono patch: returns false for threads IL2CPP has attached (their suspend signals go to
+/// IL2CPP's GC handler), true otherwise. Called from Mono's suspend-signal handler, so it only reads memory: no
+/// logging (the old `debug!` collected `std::env::args()`, which allocates), no lock-taking Rust APIs, no unwraps.
+/// Returning true is what the patched runtime does when no checker is set.
 fn mono_check_thread(tid: u64) -> bool {
-    debug!("[Dotnet] Checking thread {:#x}", tid).unwrap();
+    let f = IL2CPP_GET_ATTACHED_THREADS.load(Ordering::Relaxed);
+    if f == 0 {
+        return true;
+    }
+    let get_all_attached_threads =
+        unsafe { std::mem::transmute::<usize, extern "C" fn(size: *mut size_t) -> *const *const Il2CppThread>(f) };
 
-    let runtime = crate::runtime!().unwrap();
-
-    
     let mut size: usize = 0;
-    let get_all_attached_threads = unsafe { std::mem::transmute::<*mut c_void, fn(size: *mut size_t) -> *const *const Il2CppThread>(runtime.get_export_ptr("il2cpp_thread_get_all_attached_threads").unwrap()) };
     let threads = get_all_attached_threads(addr_of_mut!(size));
-    let threads_slice = unsafe { std::slice::from_raw_parts(threads, size) };
-
+    if threads.is_null() {
+        return true;
+    }
     for i in 0..size {
-        let thread_id = unsafe { *(*threads_slice[i]).internal_thread }.tid;
-        debug!("[Dotnet] Attached IL2CPP thread {:#x}", thread_id).unwrap();
-        if thread_id == tid {
+        let thread = unsafe { *threads.add(i) };
+        if thread.is_null() {
+            continue;
+        }
+        let internal = unsafe { (*thread).internal_thread };
+        if internal.is_null() {
+            continue;
+        }
+        if unsafe { (*internal).tid } == tid {
             return false;
         }
     }

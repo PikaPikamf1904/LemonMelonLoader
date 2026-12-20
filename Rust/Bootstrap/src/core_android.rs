@@ -42,11 +42,22 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _: *mut c_void) -> jint {
     });
 
     log!("JNI initialized!");
-    
+
+    let args: Vec<String> = std::env::args().collect();
+    if crate::utils::crash_format::crash_report_enabled(&args) {
+        let dir = paths::BASE_DIR.clone().join("MelonLoader");
+        crate::utils::crash_capture::install_signal_reporter(&dir);
+        crate::utils::crash_capture::dump_previous_exit_info(&mut env, &dir);
+        crate::utils::crash_capture::dump_logcat_async(&dir);
+    } else {
+        log!("[CrashReport] disabled by {}", crate::utils::crash_format::NO_CRASH_REPORT_ARG);
+    }
+
     let lemon_patch_date = get_apk_modification_date(&mut env).unwrap();
     copy_melonloader_data(&mut env, lemon_patch_date).unwrap();
 
     log!("APK assets copied!");
+    crate::utils::crash_capture::checkpoint("JNI_OnLoad done");
 
     catch_unwind(|| JNI_VERSION_1_6).unwrap_or(INVALID_JNI_VERSION)
 }
