@@ -19,3 +19,4 @@ using System.Runtime.InteropServices;
 [assembly: InternalsVisibleTo("Il2Cpp")]
 [assembly: InternalsVisibleTo("MelonStartScreen")]
 [assembly: InternalsVisibleTo("EOS")]
+[assembly: InternalsVisibleTo("MelonLoader.Performance.Tests")]

@@ -6,7 +6,7 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
 
 - Fresh clone + `tools/build.sh Release` builds: submodules, MonoMod, MelonLoader (net35/net8), NativeHost, Il2Cpp
   support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
-  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: 44/44 pass (`tools/test.sh`).
+  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`; 61 .NET tests).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
   6.4 fixes). **Built only, not run against a game.**
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
@@ -18,7 +18,24 @@ framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATIO
 guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
 Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
 
-## Second tablet run: crash in coreclr_initialize (fixed on the host, awaiting device confirmation)
+## Third tablet run: Unity 6 later stages (fixed on the host, awaiting device confirmation)
+
+Run 2's fix is confirmed on the tablet: Mono initializes and NativeHost loads. The run then stopped at
+`Failed to get function pointer: il2cpp_thread_get_all_attached_threads`. That was a regression in run 2's commit: an
+eager lookup of an export Unity 6 removed, and the checker that used it never runs. The panic that followed left a black
+screen. Fixed, and the later stages were audited against NeonDrop's own binaries (ANDROID_VALIDATION.md "Third tablet
+run"). These problems are now fixed:
+- The Unity base libraries zip is 404 for 6000.4.2, and that was fatal in PreStart.
+- Two class-injection hook finders picked wrong addresses on AArch64 (a thunk and an epilogue).
+- The stripped-libunity hook detoured the ELF header.
+- The JNI `FindClass` call on Unity's native thread.
+- `internal_failure!` aborts deterministically instead of unwinding.
+- `tools/check-il2cpp-exports.py` checks a game's exports (also run by `verify-apk.sh`).
+
+Open: the GenericMethod finder lands on the one-argument overload (harmless pass-through). Generation time and memory
+on the tablet are unknown.
+
+## Second tablet run: crash in coreclr_initialize (fixed and confirmed on the tablet)
 
 Framework resolution now works on the tablet (hostfxr trace: 8.0.0 rolls forward to 10.0.16), then the app closes with a
 black screen right after hostpolicy's `CoreCLR path = ...` line. Cause (ANDROID_VALIDATION.md): hostpolicy prints the

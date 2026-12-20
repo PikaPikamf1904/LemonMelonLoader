@@ -40,6 +40,9 @@ namespace MelonLoader
 
             IntPtr ptr = BootstrapInterop.NativeGetJavaVM();
             JNI.Initialize(ptr);
+#if NET6_0_OR_GREATER
+            Fixes.JniClassCacheSeed.Seed();
+#endif
             APKAssetManager.Initialize();
             MelonLogger.Msg("Initialized JNI");
 
@@ -116,6 +119,7 @@ namespace MelonLoader
 
 #if NET6_0_OR_GREATER
             Fixes.Il2CppInteropFixes.Install();
+            Fixes.Il2CppInteropHookFinderFixes.Install();
             Fixes.Il2CppICallInjector.Install();
 #endif
 

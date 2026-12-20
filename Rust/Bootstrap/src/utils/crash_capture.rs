@@ -44,6 +44,17 @@ pub fn checkpoint(name: &'static str) {
     log!("[Checkpoint] {name}");
 }
 
+/// Logs which OS thread a stage runs on (tid and the 15-character kernel thread name). Under GameActivity, Unity's
+/// main loop runs on a natively created thread, where JNI FindClass cannot see the app's classes.
+pub fn log_thread(stage: &str) {
+    let tid = unsafe { libc::gettid() };
+    let mut name = [0u8; 16];
+    unsafe { libc::prctl(16 /* PR_GET_NAME */, name.as_mut_ptr() as libc::c_ulong, 0, 0, 0) };
+    let len = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+    let main = if tid == unsafe { libc::getpid() } { ", the process main thread" } else { "" };
+    log!("[Thread] {stage}: tid {tid} \"{}\"{main}", String::from_utf8_lossy(&name[..len]));
+}
+
 fn last_checkpoint(buf: &mut SigBuf) {
     let p = CHECKPOINT_PTR.load(Ordering::SeqCst);
     let n = CHECKPOINT_LEN.load(Ordering::SeqCst).min(160);

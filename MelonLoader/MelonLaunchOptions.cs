@@ -131,6 +131,12 @@ namespace MelonLoader
             /// </summary>
             public static bool LegacyFrameCallbacks { get; internal set; }
 
+            /// <summary>
+            /// When true, Il2CppInterop's class-injection hook finders run unmodified (no AArch64 tail-call-aware resolver,
+            /// no rejection of thunk/epilogue targets, no stripped-libunity check). See Fixes/Il2CppInteropHookFinderFixes.cs.
+            /// </summary>
+            public static bool LegacyIl2CppHookFinders { get; internal set; }
+
             internal static void Setup()
             {
                 WithoutArg["quitfix"] = () => QuitFix = true;
@@ -149,6 +155,7 @@ namespace MelonLoader
                 WithoutArg["melonloader.debug"] = () => IsDebug = true;
                 WithoutArg["melonloader.launchdebugger"] = () => UserWantsDebugger = true;
                 WithoutArg["melonloader.legacyframecallbacks"] = () => LegacyFrameCallbacks = true;
+                WithoutArg["melonloader.legacyil2cpphookfinders"] = () => LegacyIl2CppHookFinders = true;
             }
         }
 

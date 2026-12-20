@@ -109,6 +109,58 @@ panics; behaviour is unchanged. Tests: `Runtime/tests/runtime-contract/test.sh` 
 `tools/test-package.sh` (28). **Not verified:** that the tablet now starts; the crash reporter and exit-info dump
 running on Android (compile-checked only).
 
+### Third tablet run: Unity 6 compatibility of the later stages
+
+Device result: run 2's fix works. `hostfxr-trace.log` shows the full 16-digit `HOST_RUNTIME_CONTRACT`, and
+`Latest-Bootstrap.log` reaches `runtime delegate ready (libcoreclr.so loaded, Mono initialized)`, NativeHost loading
+and `applying Mono runtime patches`. The run then stopped with `INTERNAL FAILURE: il2cpp_init detour failed: Failed to
+get function pointer: il2cpp_thread_get_all_attached_threads` and an indefinite black screen.
+
+**Cause (a regression from run 2's commit):** `apply_mono_patches` looked that export up eagerly with `?`. Unity 6000.x
+no longer exports it (NeonDrop's libil2cpp.so has 241 `il2cpp_*` exports and none of the thread-enumeration ones).
+Upstream LemonLoader looked it up lazily inside the thread checker, and the checker is only called from the dead
+`ml_signal_generic_handler` (REVIEW-0001 M4), not from the installed `ml_v2_signal_generic_handler`. Fix: the lookup is
+optional. The checker is still installed, and the live handler's behaviour is unchanged (it never consulted it).
+Nothing is faked: the export stays absent. The checker treats "unknown" exactly as before.
+
+**Why a black screen instead of a crash:** `internal_failure!` logged and then `panic!()`ed inside the il2cpp_init
+detour, unwinding a Rust panic through Unity's C++ frames (undefined behaviour). On Android it now logs, sets a
+checkpoint and calls `abort()`, so the crash reporter, the tombstone and the next launch's exit record capture it, and
+the app visibly closes.
+
+Later stages, checked against NeonDrop's own binaries on the host:
+
+| Stage | Finding | Evidence | Change |
+|---|---|---|---|
+| Exports | Every export Bootstrap and class injection need is present. Missing: `il2cpp_thread_get_all_attached_threads`, `il2cpp_class_get_bitmap(_size)` and `il2cpp_unity_liveness_calculation_begin/end` (lazy P/Invokes, never called) | `tools/check-il2cpp-exports.py` on NeonDrop: startup 8/8, injection 5/5, optional 2/3, lazy 176/180 | Checker added to `verify-apk.sh` and tested (`tools/test-il2cpp-exports.sh`) |
+| PreStart: Unity version | Detected as 6000.4.2f1. PlayerSettings parsing fails (classdata.tpk has no 6000.4 layout), so the game name, developer and version read UNKNOWN (cosmetic, caught) | AssetsTools.NET harness on NeonDrop's data.unity3d | none |
+| PreStart: Unity base libraries | `Unity-Runtime-Libraries` has only 6000.0.0-6000.0.58 (HEAD 499ad15). `6000.4.2.zip` returns 404, which was `ThrowInternalFailure` -> `Environment.Exit(1)` | `git ls-tree` of the repository | Optional package: warn, delete stale libraries, record the version (no regeneration loop), and generate without unstripping (`UnityBaseLibsDir = null`, which Il2CppInterop supports) |
+| PreStart: Cpp2IL + Il2CppInterop | Full generation without Unity libraries succeeds: metadata v39, 70 assemblies, 33 s on the host | Generator harness with the shipped DLLs on NeonDrop's libil2cpp.so + global-metadata.dat | none |
+| Initialize/PreStart: JNI | `APKAssetManager` and the generator call `FindClass("com/unity3d/player/UnityPlayer")` on Unity's thread. Under GameActivity that is a natively created thread, where FindClass uses the system class loader. JNISharp does not check for the pending exception, and CheckJNI (debuggable APK) aborts on the next call | Android JNI documentation; the same lookup works on the Java main thread in JNI_OnLoad (tablet log). Which thread runs il2cpp_init is not yet recorded on the device | Bootstrap caches a global reference in JNI_OnLoad (`melonloader_get_unity_player_class`). MelonLoader seeds JNISharp's class cache with it. `[Thread]` log lines record the threads |
+| Start: class injection | `ScriptingMethodInvoke_Hook`: libunity.so is stripped (only `.dynsym`, no `scripting_method_invoke`), the lookup returns 0, and the hook resolved to the library's load base, detouring the ELF header | `llvm-readelf -S`/`nm -D` on NeonDrop's libunity.so; `ElfSymbolHelpers` returns 0 for a missing symbol (host test) | Returns 0, so the optional hook is skipped with a warning |
+| Start: class injection | `MetadataCache::GetTypeInfoFromTypeDefinitionIndex` finder picked 0x1d93460, a 4-byte thunk to `GetAssemblyTypeHandle(image, index)`. `Image::GetType` ends in a tail call (`b`), so `JumpTargets` ran into the next function. The 1-int detour would have truncated the image pointer (SIGSEGV), and Dobby's 12-16-byte patch would have overwritten the neighbouring thunks | Disassembly of NeonDrop: `il2cpp_image_get_class` -> `Image::GetType` (`bl 0x1d93460; b 0x1d94cd4`) -> `GetTypeInfoFromHandle` -> 0x1d7cb4c (`cmn w0,#1`; `s_TypeInfoDefinitionTable[index]`) | AArch64 tail-call-aware resolver (`MelonLoader/Fixes/Arm64HookTargets.cs`), validated by the invalid-index check; 0x1d7cb4c on NeonDrop |
+| Start: class injection | `Class::GetFieldDefaultValue` finder picked 0x1d8c984, an `ldr x30,[sp],#0x10; ret` epilogue in the middle of a function. Hooking it breaks every return through it and overwrites the next function | Disassembly: `Field::StaticGetValue` -> `StaticGetValueInternal` -> literal tail call `Field::GetDefaultFieldValue` (`add x1,sp,#8; bl 0x1d92b60`) -> thunk -> 0x1d7c3fc | Resolver follows that shape (unique match required) -> 0x1d7c3fc. A post-check rejects any thunk, `ret` or epilogue target |
+| Start: class injection | `Class::FromIl2CppType` 0x1d8fa24, `Class::FromName` 0x1d86448, `Class::Init` 0x1d8fefc: correct | Disassembly | none |
+| Start: class injection | `GenericMethod::GetMethod` (Unity 6 finder) lands on the 1-argument `GetMethod(const Il2CppGenericMethod*)` 0x1d52f30, while the detour expects 3 arguments. The detour passes all registers through, so this is harmless, but injected generic methods are not inflated | Disassembly: 0x1d52f10 is the 3-argument wrapper that builds the struct and calls 0x1d52f30 | Not changed (no crash; only matters for injected generic methods) |
+
+The two finder fixes ran on the real bytes: a host harness maps NeonDrop's libil2cpp.so segments and runs both
+Il2CppInterop's `XrefScannerLowLevel` and the compiled resolvers. Upstream returns 0x1d93460 and 0x1d8c984 (both
+rejected by the post-check); ours return 0x1d7cb4c and 0x1d7c3fc. They run only on AArch64 and are patched in with
+Harmony by name (`Il2CppInteropHookFinderFixes`). `--melonloader.legacyil2cpphookfinders` opts out.
+
+Diagnostics added: NativeHost messages and stage exceptions also go to `Latest-Bootstrap.log` (`[NativeHost]`).
+Initialize, PreStart and Start durations are logged. New checkpoints mark PreStart, Start and Start's return. `[Thread]`
+lines give the tid and name for JNI_OnLoad, the il2cpp_init detour and PreStart/Start.
+
+Tests: `Arm64HookTargetTests` (16; synthetic layouts with NeonDrop's instruction shapes, plus the upstream scanner
+reproducing the overrun), `JniClassCacheSeedTests` (1), `tools/test-il2cpp-exports.sh` (5).
+**Not verified:**
+- Any of this on the tablet.
+- Generation time and memory on the device.
+- That Harmony patching of Il2CppInterop works under our Mono build on Android (the existing `Il2CppInteropFixes` depends on it too).
+- The thread il2cpp_init runs on.
+- Class injection end to end, which needs a running Unity player.
+
 ## 2. Test fixture
 
 `tools/fixtures/fetch-fixture.sh` downloads **NeonDrop v1.0.0** (MIT licence, verified from the repository's LICENSE

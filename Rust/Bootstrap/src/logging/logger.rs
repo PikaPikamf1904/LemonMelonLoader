@@ -71,6 +71,12 @@ fn write(msg: &str) -> Result<(), DynErr> {
     Ok(())
 }
 
+/// Appends a timestamped line to Latest-Bootstrap.log only (no console output). Used for text that already
+/// went to logcat by another route, such as the managed NativeHost's messages.
+pub fn log_file_only(message: &str) {
+    let _ = write(&format!("[{}] {}", timestamp(), message));
+}
+
 /// logs to console and file, should not be used, use the log! macro instead
 pub fn log_console_file(level: LogLevel, message: &str) -> Result<(), LogError> {
     match level {

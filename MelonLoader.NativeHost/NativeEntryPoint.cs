@@ -38,9 +38,11 @@ namespace MelonLoader.NativeHost
             AssemblyLoadContext.Default.Resolving += OnResolveAssembly;
 
             //Have to invoke through a proxy so that we don't load MelonLoader.dll before the above line
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 MelonLoaderInvoker.Initialize();
+                WriteLine($"[NewEntryPoint] Initialize done in {sw.ElapsedMilliseconds} ms");
             } catch(Exception ex)
             {
                 WriteLine("[NewEntryPoint] Caught exception invoking Initialize! " + ex);
@@ -52,11 +54,13 @@ namespace MelonLoader.NativeHost
         [UnmanagedCallersOnly(CallConvs = new[] {typeof(CallConvStdcall)})]
         static void PreStart()
         {
-            Console.WriteLine("[NewEntryPoint] PreStarting.");
+            WriteLine("[NewEntryPoint] PreStarting (Il2Cpp assembly generation runs here).");
 
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 MelonLoaderInvoker.PreStart();
+                WriteLine($"[NewEntryPoint] PreStart done in {sw.ElapsedMilliseconds} ms");
             } catch(Exception ex)
             {
                 WriteLine("[NewEntryPoint] Caught exception invoking PreStart! " + ex);
@@ -68,11 +72,13 @@ namespace MelonLoader.NativeHost
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
         static void Start()
         {
-            Console.WriteLine("[NewEntryPoint] Starting.");
+            WriteLine("[NewEntryPoint] Starting.");
 
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 MelonLoaderInvoker.Start();
+                WriteLine($"[NewEntryPoint] Start done in {sw.ElapsedMilliseconds} ms");
             }
             catch (Exception ex)
             {

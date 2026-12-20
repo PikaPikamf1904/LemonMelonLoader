@@ -48,9 +48,20 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     the pointer); always-written startup checkpoints; crash capture (native-crash.log, previous-exit-info, tombstone,
     logcat); signal-safe thread checker; new APK. Host-verified only.
 
+14. Third tablet run (run 2's fix confirmed; then `il2cpp_thread_get_all_attached_threads` missing on Unity 6): optional
+    export lookup; `internal_failure!` aborts on Android; later-stage audit on NeonDrop's binaries. Fixes:
+    - UnityDependencies is optional (no 6000.4 zip upstream).
+    - AArch64 resolvers for two Il2CppInterop hook finders, plus a thunk/epilogue rejection check.
+    - The stripped-libunity hook is skipped.
+    - JNI `UnityPlayer` class cached in JNI_OnLoad.
+    - Export inventory checker.
+    - NativeHost lines, stage durations and threads in Latest-Bootstrap.log.
+
+    New APK. Host-verified only.
+
 ## Open blockers
 
-- The .NET 10 runtime gets past framework resolution on the tablet; the coreclr_initialize fix is unconfirmed on a device, and the
+- The .NET 10 runtime starts Mono on the tablet (run 3); everything after `apply_mono_patches` is unconfirmed on a device, and the
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
 - Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
 - Device-run scripts are only tested against a fake adb.

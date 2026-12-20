@@ -12,6 +12,14 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages.Models
 
         internal virtual bool ShouldSetup() => true;
 
+        /// <summary>
+        /// An optional package that cannot be downloaded or processed does not stop assembly generation:
+        /// <see cref="OnUnavailable"/> runs and Setup reports success.
+        /// </summary>
+        internal virtual bool Optional => false;
+
+        internal virtual void OnUnavailable(string reason) { }
+
         internal virtual bool OnProcess()
             => FileHandler.Process(FilePath, Destination, MelonUtils.IsWindows ? null : Name);
 
@@ -34,6 +42,11 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages.Models
                 Core.Logger.Msg($"Downloading {Name}...");
                 if (!FileHandler.Download(URL, FilePath))
                 {
+                    if (Optional)
+                    {
+                        OnUnavailable($"download of {URL} failed");
+                        return true;
+                    }
                     ThrowInternalFailure($"Failed to Download {Name}!");
                     return false;
                 }
@@ -42,6 +55,11 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages.Models
             Core.Logger.Msg($"Processing {Name}...");
             if (!OnProcess())
             {
+                if (Optional)
+                {
+                    OnUnavailable($"processing {FilePath} failed");
+                    return true;
+                }
                 ThrowInternalFailure($"Failed to Process {Name}!");
                 return false;
             }

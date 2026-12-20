@@ -4,8 +4,10 @@
 
 `Output/NeonDrop-patched.apk` is a private test build made by `tools/apk/build-test-apk.sh` (NeonDrop, MIT, patched with
 this repo's LemonLoader package; debuggable; signed with a throwaway certificate). Static checks passed
-(`tools/apk/verify-apk.sh`). The framework-resolution fix is confirmed on the tablet. **The fix for the second failure
-(black screen, crash in `coreclr_initialize`, see ANDROID_VALIDATION.md) is verified on the host only.**
+(`tools/apk/verify-apk.sh`). Confirmed on the tablet: framework resolution (run 1 fix) and the Mono start-up crash in
+`coreclr_initialize` (run 2 fix; the third run got past it). **The third run's fixes (Unity 6 thread export, class-injection
+hook targets, Unity base libraries, JNI class lookup; see ANDROID_VALIDATION.md "Third tablet run") are verified on the
+host only.**
 
 0. **Updating from an earlier test APK:** uninstall the old NeonDrop first (each build is signed with a new throwaway
    certificate, so Android refuses to update over it). Then, in the file manager, delete the folder
@@ -16,8 +18,11 @@ this repo's LemonLoader package; debuggable; signed with a throwaway certificate
    APK and install.
 3. The app asks for storage and microphone permissions (the installer adds them). Grant them. The loader writes to
    `/sdcard/MelonLoader/`, so also open Settings, Apps, NeonDrop, Permissions and allow **All files access** if it is offered.
-4. Launch NeonDrop. The first start copies about 100 MB of loader files and can take a minute; later starts are quick.
-   Play for a minute, then close the app.
+4. Launch NeonDrop. The first start copies about 100 MB of loader files and then **generates the Il2Cpp interop
+   assemblies**, with the screen staying black the whole time. On a desktop PC generation takes about 35 seconds; on a
+   tablet expect several minutes. Wait at least 10 minutes before deciding it hangs; `Latest-Bootstrap.log` shows
+   `[Checkpoint] PreStart: Il2Cpp assembly generation ...` while it runs, and `Latest.log` shows the generator's progress.
+   Later starts skip generation and are quick. Play for a minute, then close the app.
 5. **If it closes or shows a black screen: launch it a second time** (and let it close again if it does). The second
    launch writes what Android recorded about the first crash. Nothing else needs to be done.
 6. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/` and send me every file
@@ -32,11 +37,18 @@ this repo's LemonLoader package; debuggable; signed with a throwaway certificate
    - `previous-logcat.txt`: the app's own system log lines, including the previous run's (Mono and libc messages).
    - `hostfxr-trace.log`: hostfxr's trace of the .NET host (framework resolution and runtime properties).
    - `Latest.log`: managed loader log (only exists if startup got that far).
-   Good signs in `Latest-Bootstrap.log`: `[Checkpoint] runtime delegate ready (libcoreclr.so loaded, Mono initialized)`,
-   `[Checkpoint] invoking LoadStage2`, `[Checkpoint] .NET runtime and MelonLoader initialized`; in `Latest.log`:
-   `Initialized JNI`. Also say what you saw on screen and the Android version.
+   Good signs in `Latest-Bootstrap.log`, in order: `[Checkpoint] runtime delegate ready (libcoreclr.so loaded, Mono
+   initialized)`, `[Checkpoint] invoking LoadStage2`, `[NativeHost] [NewEntryPoint] Initialize done in N ms`,
+   `[Checkpoint] .NET runtime and MelonLoader initialized`, `[Checkpoint] PreStart: ...`, `[NativeHost] [NewEntryPoint]
+   PreStart done in N ms`, `[Checkpoint] Start: ...`, `[Checkpoint] Start returned; MelonLoader is running`. The
+   `[Thread]` lines say which thread each stage ran on. An `[ERROR] INTERNAL FAILURE: ...` line now ends the app at once
+   (it used to leave a black screen); the line says why. In `Latest.log`: `Initialized JNI`, `JNI: using Bootstrap's
+   global reference to com/unity3d/player/UnityPlayer`, the two `resolved by the AArch64 tail-call-aware finder` lines,
+   and a warning that Unity base libraries for 6000.4.2 are unavailable (expected: nobody publishes them).
+   Also say what you saw on screen and the Android version.
    Launch options `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
-   off (not needed for normal testing).
+   off, and `--melonloader.legacyil2cpphookfinders` restores Il2CppInterop's original hook finders (not needed for
+   normal testing).
 
 The sections below need a computer with adb and are optional.
 

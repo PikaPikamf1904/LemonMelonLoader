@@ -44,6 +44,8 @@ fn detour_inner(name: *const c_char) -> Result<*mut Il2CppDomain, DynErr> {
     );
 
     let trampoline = INIT_HOOK.try_read()?;
+    #[cfg(target_os = "android")]
+    crate::utils::crash_capture::log_thread("il2cpp_init detour");
     checkpoint("il2cpp_init detour: calling the original il2cpp_init");
     let domain = trampoline(name);
     checkpoint("il2cpp_init returned; starting the .NET runtime");

@@ -11,6 +11,7 @@ tools/test-check-so-deps.sh
 tools/test-package.sh
 tools/test-framework-layout.sh
 tools/test-host-diag.sh
+tools/test-il2cpp-exports.sh
 tools/device/test-device-tools.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh

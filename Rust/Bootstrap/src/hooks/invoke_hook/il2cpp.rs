@@ -47,8 +47,17 @@ fn detour_inner(
         
         debug!("Mono thread reset")?;
 
+        #[cfg(target_os = "android")]
+        {
+            crate::utils::crash_capture::log_thread("PreStart/Start (il2cpp_runtime_invoke hook)");
+            crate::utils::crash_capture::checkpoint("PreStart: Il2Cpp assembly generation (first launch can take minutes)");
+        }
         base_assembly::pre_start()?;
+        #[cfg(target_os = "android")]
+        crate::utils::crash_capture::checkpoint("Start: loading mods and the support module");
         base_assembly::start()?;
+        #[cfg(target_os = "android")]
+        crate::utils::crash_capture::checkpoint("Start returned; MelonLoader is running");
     }
 
     Ok(result)

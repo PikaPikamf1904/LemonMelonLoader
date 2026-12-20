@@ -65,12 +65,16 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 .Select(f => f.Assembly)
                 .ToList();
             
+            var unityLibs = Core.unitydependencies.LibrariesDirectoryOrNull();
+            if (unityLibs == null)
+                Core.Logger.Warning("No Unity base libraries: unstripping is skipped for this generation.");
+
             var opts = new GeneratorOptions()
             {
                 GameAssemblyPath = Core.GameAssemblyPath,
                 Source = inputAssemblies,
                 OutputDir = OutputFolder,
-                UnityBaseLibsDir = Core.unitydependencies.Destination,
+                UnityBaseLibsDir = unityLibs,
                 ObfuscatedNamesRegex = string.IsNullOrEmpty(Core.deobfuscationRegex.Regex) ? null : new Regex(Core.deobfuscationRegex.Regex),
                 Parallel = true,
                 Il2CppPrefixMode = GeneratorOptions.PrefixMode.OptOut,
@@ -78,9 +82,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             
             //Inform cecil of the unity base libs
             var trusted = (string) AppDomain.CurrentDomain.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
-            var allUnityDlls = string.Join(Path.PathSeparator, Directory.GetFiles(Core.unitydependencies.Destination, "*.dll", SearchOption.TopDirectoryOnly));
+            var allUnityDlls = unityLibs == null
+                ? string.Empty
+                : string.Join(Path.PathSeparator, Directory.GetFiles(unityLibs, "*.dll", SearchOption.TopDirectoryOnly));
             // var allDumpedDlls = string.Join(Path.PathSeparator, Directory.GetFiles(Core.dumper.OutputFolder, "*.dll", SearchOption.TopDirectoryOnly));
-            AppDomain.CurrentDomain.SetData("TRUSTED_PLATFORM_ASSEMBLIES", trusted + Path.PathSeparator + allUnityDlls);
+            if (allUnityDlls.Length > 0)
+                AppDomain.CurrentDomain.SetData("TRUSTED_PLATFORM_ASSEMBLIES", trusted + Path.PathSeparator + allUnityDlls);
 
             if (!string.IsNullOrEmpty(Core.deobfuscationMap.Version))
             {

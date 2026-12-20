@@ -229,8 +229,17 @@ fn apply_mono_patches() -> Result<(), DynErr> {
 
     // The checker runs inside Mono's suspend-signal handler, so it must not allocate, log or panic. Resolve the IL2CPP
     // export here, outside signal context.
-    let attached_threads = crate::runtime!()?.get_export_ptr("il2cpp_thread_get_all_attached_threads")?;
-    IL2CPP_GET_ATTACHED_THREADS.store(attached_threads as usize, Ordering::SeqCst);
+    // Optional: Unity 6 (6000.x) no longer exports it. The patched runtime's live suspend handler
+    // (ml_v2_signal_generic_handler) does not consult the checker at all; only the unused ml_signal_generic_handler does
+    // (Runtime/patches/REVIEW-0001.md M4). Upstream LemonLoader resolved it lazily inside the checker, so a missing
+    // export never surfaced. Without it the checker returns true, which is the runtime's own no-checker default.
+    match crate::runtime!()?.get_export_ptr("il2cpp_thread_get_all_attached_threads") {
+        Ok(f) if !f.is_null() => IL2CPP_GET_ATTACHED_THREADS.store(f as usize, Ordering::SeqCst),
+        _ => crate::log!(
+            "[Dotnet] il2cpp_thread_get_all_attached_threads is not exported by this Unity version; the thread checker \
+             is installed without it (it is not used by the runtime's live signal handler, so behaviour is unchanged)"
+        ),
+    }
 
     let set_thread_checker = lib.exports.mono_melonloader_set_thread_checker.as_ref()
         .ok_or("libcoreclr.so has no mono_melonloader_set_thread_checker (runtime built without the Lemon patch)")?;

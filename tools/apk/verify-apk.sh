@@ -52,6 +52,10 @@ with tempfile.TemporaryDirectory() as td:
     r = subprocess.run([sys.executable, "-I", here + "/../check-hostpolicy-contract.py", hp], capture_output=True, text=True)
     assert r.returncode == 0, "hostpolicy inside the APK: " + (r.stdout + r.stderr).strip()
     print("  hostpolicy inside the APK:", r.stdout.strip().split(": ", 1)[-1])
+    # The game's own libil2cpp.so must export everything Bootstrap and class injection look up.
+    r = subprocess.run([sys.executable, "-I", here + "/../check-il2cpp-exports.py", apk], capture_output=True, text=True)
+    assert r.returncode == 0, "libil2cpp.so exports: " + (r.stdout + r.stderr).strip()
+    print("  libil2cpp.so exports:", "; ".join(l.strip() for l in r.stdout.splitlines()[:2]))
     for f in ("Microsoft.NETCore.App.deps.json", "Microsoft.NETCore.App.runtimeconfig.json"):
         a = "assets/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f
         assert sha(z.read(a)) == sha(open(pkgdir + "/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f, "rb").read()), "differs from package: " + a
