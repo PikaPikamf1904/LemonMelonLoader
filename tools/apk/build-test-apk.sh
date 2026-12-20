@@ -11,9 +11,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; cd "$R
 : "${DOTNET_ROOT:=$HOME/.dotnet}"; export DOTNET_ROOT PATH="$DOTNET_ROOT:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 PKGID=com.mycompany.neondrop; UNITY=6000.4.2f1; UNITY_DEPS_TAG=6000.4.2
 INSTALLER_COMMIT=ac443fc; UNITY_LIB_SHA=0102fb7725d672238f95dfd0a90e502f2d5ab590fb36e504fc289ed3c1a03adf
-PKGDIR="${1:-$(ls -d Output/Package/lemonloader-android-dev-*/ 2>/dev/null | sort | tail -1)}"; PKGDIR="${PKGDIR%/}"
+# Newest package by modification time (names embed commit hashes, which do not sort by age).
+PKGDIR="${1:-$(ls -dt Output/Package/lemonloader-android-dev-*/ 2>/dev/null | head -1)}"; PKGDIR="${PKGDIR%/}"
 [ -f "$PKGDIR/installer-data/lemon-data.zip" ] || { echo "no package at '$PKGDIR' (run tools/package.sh first)" >&2; exit 2; }
 tools/verify-package.sh "$PKGDIR" >/dev/null || { echo "package does not verify" >&2; exit 1; }
+HEAD_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+case "$PKGDIR" in *"+$HEAD_SHA"*) ;; *) echo "WARNING: package '$PKGDIR' was not built from the current commit ($HEAD_SHA)" >&2 ;; esac
 
 W=.build/apk; rm -rf "$W/job"; mkdir -p "$W/job/in" "$W/udeps/arm64-v8a"
 tools/fixtures/fetch-fixture.sh "$W/fixture"            # SHA-256 + content checks
