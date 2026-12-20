@@ -4,22 +4,31 @@
 
 `Output/NeonDrop-patched.apk` is a private test build made by `tools/apk/build-test-apk.sh` (NeonDrop, MIT, patched with
 this repo's LemonLoader package; debuggable; signed with a throwaway certificate). Static checks passed
-(`tools/apk/verify-apk.sh`); **it has not been run on any device yet.**
+(`tools/apk/verify-apk.sh`); **the fix for the first tablet failure (framework resolution) is verified on the host only and has not been confirmed on a device.**
 
+0. **Updating from an earlier test APK:** uninstall the old NeonDrop first (each build is signed with a new throwaway
+   certificate, so Android refuses to update over it). Then, in the file manager, delete the folder
+   `Internal storage/MelonLoader/com.mycompany.neondrop` so no files from the failed run are reused.
 1. Check the file first: a file-manager "checksum/properties" feature or any SHA-256 app must show the same SHA-256 the
    build reported. A different hash means a different or damaged file; do not install it.
 2. Allow installs from your file manager or browser (Settings, Apps, Special access, Install unknown apps), open the
-   APK and install. If Android says the app conflicts with an installed NeonDrop, uninstall the old one first.
+   APK and install.
 3. The app asks for storage and microphone permissions (the installer adds them). Grant them. The loader writes to
    `/sdcard/MelonLoader/`, so also open Settings, Apps, NeonDrop, Permissions and allow **All files access** if it is offered.
 4. Launch NeonDrop. The first start copies about 100 MB of loader files and can take a minute; later starts are quick.
    Play for a minute, then close the app.
-5. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/` and look at `Latest.log` and
-   `Latest-Bootstrap.log`. Good signs (text to search for): `Invoking LoadStage1`, `Invoking LoadStage2`,
-   `Applying Mono runtime patches`, `Installed thread checker`, `Initialized JNI`. Send me both logs, plus what you saw
-   on screen (crash, black screen, plays normally). The logs contain no personal data.
-6. If the app crashes at launch with no `MelonLoader` folder created, tell me the Android version and whether the tablet
-   uses 16 KB pages (Settings, About, may be listed under developer options).
+5. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/`. Files there:
+   - `Latest-Bootstrap.log`: native startup log. It now lists the .NET layout the host sees (lines starting
+     `[Dotnet]`), e.g. `framework Microsoft.NETCore.App/10.0.16: complete`, the requested framework and rollForward
+     policy, and on a host failure the hosting status code (`hosting status 0x...`) with a hint.
+   - `hostfxr-trace.log`: hostfxr's own verbose trace of framework resolution (written every start, replaced each run).
+     If startup fails again, this file says why, e.g. `Ignoring FX version [10.0.16] without .deps.json`.
+   - `Latest.log`: managed loader log (only exists if startup got that far).
+   Good signs in `Latest-Bootstrap.log`: `hostfxr_initialize_for_runtime_config succeeded`, `Invoking LoadStage1`,
+   `Invoking LoadStage2`, `Applying Mono runtime patches`, `Installed thread checker`; in `Latest.log`: `Initialized JNI`.
+6. If it fails again, send me `Latest-Bootstrap.log` and `hostfxr-trace.log` (both are text, no personal data), what you
+   saw on screen, and the Android version. Tracing can be switched off with the launch option
+   `--melonloader.nohosttrace` (not needed for normal testing).
 
 The sections below need a computer with adb and are optional.
 

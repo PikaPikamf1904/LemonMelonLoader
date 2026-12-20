@@ -44,6 +44,25 @@ verbatim into `THIRD_PARTY_NOTICES.txt`). Capstone **5.x is not ABI-compatible**
 16 → 24, changed ARM64 structs); do not substitute it. Never `dlopen`ed on Android; the library build is not
 bit-reproducible across machines (the package is reproducible given the same library file).
 
+### Framework resolution failure (first tablet run) and fix
+
+Symptom (`Latest-Bootstrap.log`): `il2cpp_init detour failed: It was not possible to find a compatible framework
+version`. Cause, reproduced with the real hostfxr 10.0.16 on a host: the packaged
+`shared/Microsoft.NETCore.App/10.0.16/` had no `Microsoft.NETCore.App.deps.json`, and hostfxr logs
+`Ignoring FX version [10.0.16] without .deps.json` and exits 0x80008096. `tools/build-runtime.sh` copied only `*.dll`
+from the runtime pack and dropped the pack's `Microsoft.NETCore.App.deps.json` and `.runtimeconfig.json`. The shipped
+`MelonLoader.runtimeconfig.json` (net8 request, `rollForward: LatestMajor`) and the bootstrap's version selection were
+**not** the problem (with the file present, the same config resolves 8.0.0 to 10.0.16). Fix: copy both manifests;
+`tools/check-framework-layout.py` (run by `build-runtime.sh`, `package.sh`, `verify-package.sh` and `verify-apk.sh`)
+rejects a layout without them or with a listed asset missing. Link-time static archives (`*.a`) listed in the pack's
+deps.json are not shipped; the host reproduction shows hostpolicy tolerates their absence.
+
+Diagnostics: the bootstrap writes the host view to `Latest-Bootstrap.log` and enables hostfxr tracing to
+`MelonLoader/hostfxr-trace.log` (see DEVICE_TESTING.md).
+Tests: `tools/test-framework-layout.sh` (13, includes the host hostfxr reproduction), `tools/test-host-diag.sh`
+(19 Rust unit tests), `tools/test-package.sh` (28). **Not verified:** Android execution; whether later startup stages
+(IL2CPP init, MelonLoader stages) work on the tablet.
+
 ## 2. Test fixture
 
 `tools/fixtures/fetch-fixture.sh` downloads **NeonDrop v1.0.0** (MIT licence, verified from the repository's LICENSE

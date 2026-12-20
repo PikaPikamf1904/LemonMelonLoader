@@ -31,3 +31,11 @@ a device or against a real game. Nothing in this table has been run on Android h
   `--melonloader.legacyframecallbacks`.
 - Launch options that take a value now actually parse (`--melonloader.maxlogs 5`, `--melonloader.agfregex=...`, ...).
   Previously they were silently ignored and appeared in `ExternalArguments`.
+
+
+## .NET runtime folder requirements (hostfxr)
+
+A `shared/Microsoft.NETCore.App/<version>/` folder is only considered by hostfxr if it contains
+`Microsoft.NETCore.App.deps.json`; `libhostpolicy.so`, `libcoreclr.so`, `System.Private.CoreLib.dll` and every asset the
+deps.json lists (except link-time `*.a`) must also be present. `tools/check-framework-layout.py` enforces this. The
+managed loader still targets net8; `MelonLoader.runtimeconfig.json` uses `rollForward: LatestMajor` so it runs on 10.0.x.

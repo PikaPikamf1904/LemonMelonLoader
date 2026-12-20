@@ -38,6 +38,18 @@ for a, p in pairs:
 names = z.namelist()
 assert "assets/lemon_patch_date.txt" in names and any(n.startswith("assets/MelonLoader/") for n in names)
 assert "assets/MelonLoader/Dependencies/Il2CppAssemblyGenerator/Il2CppAssemblyGenerator.dll" in names
+import subprocess, tempfile, os
+with tempfile.TemporaryDirectory() as td:
+    for n in names:
+        if n.startswith("assets/dotnet/") and not n.endswith("/"):
+            dest = os.path.join(td, n[len("assets/"):]); os.makedirs(os.path.dirname(dest), exist_ok=True)
+            open(dest, "wb").write(z.read(n))
+    r = subprocess.run([sys.executable, "-I", here + "/../check-framework-layout.py", os.path.join(td, "dotnet")], capture_output=True, text=True)
+    assert r.returncode == 0, "framework layout inside the APK: " + (r.stdout + r.stderr).strip()
+    print("  framework layout inside the APK:", r.stdout.strip())
+    for f in ("Microsoft.NETCore.App.deps.json", "Microsoft.NETCore.App.runtimeconfig.json"):
+        a = "assets/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f
+        assert sha(z.read(a)) == sha(open(pkgdir + "/dotnet/shared/Microsoft.NETCore.App/10.0.16/" + f, "rb").read()), "differs from package: " + a
 print("  manifest:", {k: app.get(k) for k in ("debuggable", "extractNativeLibs", "requestLegacyExternalStorage")})
 print("  payload files match package:", len(pairs))
 PY

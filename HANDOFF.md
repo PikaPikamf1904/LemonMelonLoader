@@ -11,6 +11,13 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
   6.4 fixes). **Built only, not run against a game.**
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
+## First tablet run: framework resolution (fixed on the host, awaiting device confirmation)
+
+The first patched APK failed at startup with hostfxr "not possible to find a compatible framework version": the
+framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATION.md). Fixed in `build-runtime.sh`,
+guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
+Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
+
 ## Packaging and validation (host-verified, device PENDING)
 
 See ANDROID_VALIDATION.md. `tools/package.sh` builds a reproducible developer package, `tools/verify-package.sh`
