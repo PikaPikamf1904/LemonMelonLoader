@@ -47,22 +47,71 @@ lazy_static! {
     });
 }
 
+/// Writes what hostfxr is about to see to Latest-Bootstrap.log and turns on hostfxr's own trace
+/// (`MelonLoader/hostfxr-trace.log`, next to the Bootstrap log), so a failed start can be diagnosed from a file
+/// manager. Tracing is on by default; pass `--melonloader.nohosttrace` to disable it.
+fn log_host_diagnostics(dotnet_path: &std::path::Path, runtime_dir: &std::path::Path, config_path: &std::path::Path) {
+    use utils::host_diag;
+
+    let trace_file = melonenv::paths::BASE_DIR.clone().join("MelonLoader").join("hostfxr-trace.log");
+    let args: Vec<String> = std::env::args().collect();
+    if host_diag::should_enable_trace(&args, std::env::var("COREHOST_TRACE").ok().as_deref()) {
+        let _ = std::fs::remove_file(&trace_file); // hostfxr appends; keep only this run
+        for (key, value) in host_diag::trace_env(&trace_file) {
+            std::env::set_var(key, value);
+        }
+        let _ = debug!("[Dotnet] hostfxr trace: {}", trace_file.display());
+    } else {
+        let _ = debug!("[Dotnet] hostfxr trace not enabled by the bootstrap");
+    }
+
+    for line in host_diag::describe_layout(dotnet_path) {
+        let _ = debug!("[Dotnet] {line}");
+    }
+    let _ = debug!("[Dotnet] managed runtime dir: {}", runtime_dir.display());
+    for line in host_diag::describe_runtimeconfig(config_path) {
+        let _ = debug!("[Dotnet] {line}");
+    }
+    if let Ok(v) = std::env::var("MELONLOADER_DOTNET_VERSION") {
+        let _ = debug!("[Dotnet] MELONLOADER_DOTNET_VERSION={v}");
+    }
+}
+
+/// Logs a hosting failure with its status code (and a hint where we know one) before it is turned into a generic error.
+fn log_hosting_error(step: &str, err: &netcorehost::error::HostingError) {
+    let code = err.value();
+    let _ = crate::error!("[Dotnet] {step} failed: {err} (hosting status 0x{code:08X})");
+    if let Some(hint) = utils::host_diag::hosting_error_hint(code) {
+        let _ = crate::error!("[Dotnet] hint: {hint}");
+    }
+}
+
 pub fn init() -> Result<(), DynErr> {
     let runtime_dir = melonenv::paths::runtime_dir()?;
+    let dotnet_path = melonenv::paths::get_dotnet_path()?;
+    let config_path = runtime_dir.join("MelonLoader.runtimeconfig.json");
 
-    let hostfxr_path = utils::dotnet_version::select(&melonenv::paths::get_dotnet_path()?, "host/fxr")?.join("libhostfxr.so");
+    log_host_diagnostics(&dotnet_path, &runtime_dir, &config_path);
+
+    let hostfxr_path = utils::dotnet_version::select(&dotnet_path, "host/fxr")?.join("libhostfxr.so");
+    let _ = debug!("[Dotnet] selected hostfxr: {}", hostfxr_path.display());
     let hostfxr = Hostfxr::load_from_path(hostfxr_path).map_err(|_| DotnetErr::FailedHostFXRLoad)?;
 
-    let config_path = runtime_dir.join("MelonLoader.runtimeconfig.json");
     if !config_path.exists() {
         return Err(DotnetErr::RuntimeConfig.into());
     }
 
-    let dotnet_path = melonenv::paths::get_dotnet_path()?;
-
-    let context = hostfxr.initialize_for_runtime_config_with_dotnet_root(
+    let context = match hostfxr.initialize_for_runtime_config_with_dotnet_root(
         utils::strings::pdcstr(config_path)?,
-        utils::strings::pdcstr(dotnet_path.to_path_buf())?)?;
+        utils::strings::pdcstr(dotnet_path.to_path_buf())?,
+    ) {
+        Ok(context) => context,
+        Err(e) => {
+            log_hosting_error("hostfxr_initialize_for_runtime_config", &e);
+            return Err(e.into());
+        }
+    };
+    let _ = debug!("[Dotnet] hostfxr_initialize_for_runtime_config succeeded");
 
     let loader = context.get_delegate_loader_for_assembly(utils::strings::pdcstr(
         runtime_dir.join("MelonLoader.NativeHost.dll"),

@@ -80,6 +80,7 @@ rt_dirs=("$ROOT"/Output/Android/dotnet/shared/Microsoft.NETCore.App/*/)
 shopt -u nullglob
 [ "${#rt_dirs[@]}" -eq 1 ] || die "expected exactly one runtime directory under $ROOT/Output/Android/dotnet/shared/Microsoft.NETCore.App, found ${#rt_dirs[@]}"
 DOTNET_VERSION="$(basename "${rt_dirs[0]%/}")"
+python3 -I "$ROOT/tools/check-framework-layout.py" "$ROOT/Output/Android/dotnet" >&2 || die "Output/Android/dotnet is not a complete framework layout (rerun tools/build-runtime.sh)"
 
 # Git info
 GIT_COMMIT=""

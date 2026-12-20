@@ -9,6 +9,8 @@ export DOTNET_ROOT PATH="$DOTNET_ROOT:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNE
 
 tools/test-check-so-deps.sh
 tools/test-package.sh
+tools/test-framework-layout.sh
+tools/test-host-diag.sh
 tools/device/test-device-tools.sh
 make -C Runtime/tests/signal-model test
 dotnet test Performance/MelonLoader.Performance.Tests -c Release -p:SolutionDir="$ROOT/"

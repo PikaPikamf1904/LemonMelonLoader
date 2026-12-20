@@ -3,7 +3,8 @@
 # layout the bootstrap loads from /data/data/<package>/dotnet:
 #
 #   dotnet/host/fxr/<ver>/libhostfxr.so
-#   dotnet/shared/Microsoft.NETCore.App/<ver>/{libcoreclr.so, System.Private.CoreLib.dll, *.dll, lib*.so}
+#   dotnet/shared/Microsoft.NETCore.App/<ver>/{Microsoft.NETCore.App.deps.json, Microsoft.NETCore.App.runtimeconfig.json,
+#                                              libcoreclr.so, System.Private.CoreLib.dll, *.dll, lib*.so}
 #
 # Everything comes from the stock Microsoft.NETCore.App.Runtime.linux-bionic-arm64 pack (nuget.org), except
 # libcoreclr.so, which is rebuilt from dotnet/runtime with Runtime/patches applied. The patch only changes Mono's
@@ -56,11 +57,19 @@ rm -rf "$OUT"
 mkdir -p "$OUT/host/fxr/$VERSION" "$FX"
 cp "$NATIVE/libhostfxr.so" "$OUT/host/fxr/$VERSION/"
 cp "$MANAGED"/*.dll "$FX/"
+# hostfxr ignores a framework version directory that has no Microsoft.NETCore.App.deps.json ("Ignoring FX version
+# [x] without .deps.json" -> "It was not possible to find any compatible framework version"), and hostpolicy builds
+# the assembly list from it. Both manifests ship in the pack next to the assemblies; copying only *.dll lost them.
+for manifest in Microsoft.NETCore.App.deps.json Microsoft.NETCore.App.runtimeconfig.json; do
+  [ -f "$MANAGED/$manifest" ] || { echo "runtime pack is missing $manifest" >&2; exit 1; }
+  cp "$MANAGED/$manifest" "$FX/"
+done
 cp "$NATIVE/System.Private.CoreLib.dll" "$NATIVE/libhostpolicy.so" "$FX/"
 cp "$NATIVE"/libSystem.*.so "$FX/"
 cp "$CORECLR" "$FX/libcoreclr.so"
 
 echo "== verify"
+"$ROOT/tools/check-framework-layout.py" "$OUT"
 "$ROOT/tools/verify-android-elf.sh" "$OUT/host/fxr/$VERSION"/*.so "$FX"/*.so
 "$ROOT/tools/check-so-deps.sh" "$OUT/host/fxr/$VERSION"/*.so "$FX"/*.so
 nm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"

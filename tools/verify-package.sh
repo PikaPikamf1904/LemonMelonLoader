@@ -555,6 +555,13 @@ else
       fi
     fi
 
+    # framework folder must be one hostfxr can resolve (deps.json present, listed assets present, Android RID)
+    if layout_out="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-framework-layout.py" "$PKG/dotnet" 2>&1)"; then
+      pass "dotnet/ framework layout is resolvable by hostfxr (Microsoft.NETCore.App.deps.json and listed assets present)"
+    else
+      failed "dotnet/ framework layout: $(tr '\n' ';' <<< "$layout_out")"
+    fi
+
     # host/fxr version equals shared runtime version
     fxr_root="$PKG/dotnet/host/fxr"
     shopt -s nullglob

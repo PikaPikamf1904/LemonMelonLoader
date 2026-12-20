@@ -53,6 +53,11 @@ EOF
   echo "fake unity (must not be in installer zip)" > "$d/jniLibs/arm64-v8a/libunity.so"
   echo "fake coreclr" > "$d/Output/Android/dotnet/shared/Microsoft.NETCore.App/8.0.0/libcoreclr.so"
   echo "fake fxr" > "$d/Output/Android/dotnet/host/fxr/8.0.0/libhostfxr.so"
+  cp "$SCRIPT_DIR/check-framework-layout.py" "$d/tools/"
+  local fxd="$d/Output/Android/dotnet/shared/Microsoft.NETCore.App/8.0.0"
+  echo "fake policy" > "$fxd/libhostpolicy.so"; echo "fake corelib" > "$fxd/System.Private.CoreLib.dll"
+  echo '{"runtimeOptions":{"tfm":"net8.0"}}' > "$fxd/Microsoft.NETCore.App.runtimeconfig.json"
+  echo '{"runtimeTarget":{"name":".NETCoreApp,Version=v8.0/linux-bionic-arm64"},"targets":{".NETCoreApp,Version=v8.0/linux-bionic-arm64":{"x/8.0.0":{"runtime":{"System.Private.CoreLib.dll":{}},"native":{"libcoreclr.so":{}}}}}}' > "$fxd/Microsoft.NETCore.App.deps.json"
   echo "fake dll" > "$d/Output/Release/MelonLoader/Example.dll"
   local mrd="$d/Output/Release/MelonLoader/Dependencies/Il2CppAssemblyGenerator/runtimes"
   mkdir -p "$mrd/win-x64/native" "$mrd/linux-x64/native" "$mrd/linux-musl-arm64/native" \
@@ -107,7 +112,7 @@ for k in ("dotnet_version", "rid"):
 assert m["runtime"]["dotnet_version"] == "8.0.0"
 assert m["runtime"]["rid"] == "linux-bionic-arm64"
 assert m["version"] == "1.2.3+nogit"
-assert len(m["native"]) == 10
+assert len(m["native"]) == 11  # includes the fixture libhostpolicy.so
 for n in m["native"]:
     for k in ("path", "sha256", "size", "min_load_alignment", "machine"):
         assert k in n, k
@@ -561,6 +566,18 @@ PY
 else
   fail "verify rejects optional_components mutation: wrong_version (no package)"
   fail "verify rejects optional_components mutation: missing_notice (no package)"
+fi
+
+# Regression: a framework folder without Microsoft.NETCore.App.deps.json (hostfxr ignores it, startup fails with
+# "It was not possible to find any compatible framework version") must not be packaged.
+ROOT4="$(make_fixture)"
+rm "$ROOT4/Output/Android/dotnet/shared/Microsoft.NETCore.App/8.0.0/Microsoft.NETCore.App.deps.json"
+if out4="$(bash "$ROOT4/tools/package.sh" --out "$ROOT4/out" 2>&1)"; then
+  fail "package.sh refuses a framework folder without Microsoft.NETCore.App.deps.json (it packaged it)"
+elif grep -q "Microsoft.NETCore.App.deps.json missing" <<<"$out4" && [ ! -e "$ROOT4/out" -o -z "$(ls -A "$ROOT4/out" 2>/dev/null)" ]; then
+  pass "package.sh refuses a framework folder without Microsoft.NETCore.App.deps.json and produces no package"
+else
+  fail "package.sh refuses a framework folder without Microsoft.NETCore.App.deps.json (wrong message or output: $(tr '\n' ';' <<<"$out4"))"
 fi
 
 echo "passed=$passed failed=$failed"

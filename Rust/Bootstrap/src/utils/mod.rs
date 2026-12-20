@@ -1,5 +1,6 @@
 pub mod runtime;
 pub mod dotnet_version;
+pub mod host_diag;
 pub mod strings;
 pub mod pathbuf_impls;
 #[cfg(target_os = "android")]
