@@ -116,6 +116,19 @@ tools/device/analyze-log.py logcat.txt --latest-log Latest.log --bootstrap-log L
 `Installed thread checker`, `Initialized JNI`, the example mod's `LemonPerformance` category. `RESULT=FAIL` is raised for
 native crashes (SIGSEGV/tombstone), dlopen or alignment errors, or GC warnings. `pidof-before.txt` and `pidof-after.txt` are recorded for you to compare (a different pid means the app restarted).
 
+## 5b. Emulator loop (arm64 Android emulator only)
+
+From a computer with adb and a running arm64-v8a emulator (an x86_64 image cannot run NeonDrop's arm64-only libraries):
+```
+tools/device/emulator-loop.sh --apk Output/NeonDrop-patched.apk --original .build/apk/fixture/NeonDrop.apk \
+    --idle 60 --taps 6 --yes-install-on-emulator
+```
+For each APK it uninstalls the package, installs it, grants storage access, launches it, waits, taps the screen and
+swipes, and collects logcat, `dumpsys activity exit-info` and (patched) the loader's logs into
+`emulator-run-<time>/`. `summary.txt` puts the first-failure lines of both runs side by side. It refuses any target
+that is not an emulator (`ro.kernel.qemu`), and without `--yes-install-on-emulator` it only prints the plan. The first
+patched launch generates assemblies; use a long `--idle` (several minutes) for it.
+
 ## 6. Triage
 
 | Symptom | Likely cause / next step |
@@ -124,6 +137,8 @@ native crashes (SIGSEGV/tombstone), dlopen or alignment errors, or GC warnings. 
 | dlopen error mentioning page size or alignment | A `.so` is 4 KB-aligned; run `tools/verify-package.sh`. |
 | Missing `Installed thread checker` | Wrong `libcoreclr.so` (stock runtime); check `dotnet/` in the app dir. |
 | `DllNotFoundException: capstone` | Only for ARMv7 games or `CPP2IL_LEGACY_ARM64`; see the optional Capstone note in ANDROID_VALIDATION.md. |
+| `Unable to find method ... AdaptivePerformance`, then a crash | The APK's `libunity.so` is not the game's own; `tools/apk/verify-apk.sh` reports it. |
+| `JNI DETECTED ERROR ... DeleteGlobalRef` after `exit` | Secondary: something called `exit` on the Unity thread. Look for the first fault in `native-crash.log`. |
 | Hang or crash during gameplay GC | Signal-handler hazards in `Runtime/patches/REVIEW-0001.md`; capture a tombstone and report. |
 
 Please attach `results/neondrop/` (synthetic fixture only, no personal data) when reporting.

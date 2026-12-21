@@ -115,6 +115,9 @@ pub fn init() -> Result<(), DynErr> {
     };
     crate::log!("[Dotnet] hostfxr_initialize_for_runtime_config succeeded");
 
+    // Must run before Mono installs its signal handlers (during coreclr_initialize, below).
+    let chaining = enable_mono_signal_chaining();
+
     // hostfxr_get_runtime_delegate: hostpolicy dlopens libcoreclr.so and calls coreclr_initialize (Mono startup).
     checkpoint("hostfxr_get_runtime_delegate: loading libcoreclr.so and initializing the Mono runtime");
     let loader = context
@@ -124,6 +127,9 @@ pub fn init() -> Result<(), DynErr> {
             e
         })?;
     checkpoint("runtime delegate ready (libcoreclr.so loaded, Mono initialized)");
+    if chaining {
+        check_mono_library_identity();
+    }
 
     checkpoint("loading MelonLoader.NativeHost.dll and resolving LoadStage1");
     let init = loader
@@ -205,6 +211,67 @@ pub fn start() -> Result<(), DynErr> {
     (imports.start)();
 
     Ok(())
+}
+
+/// Turns on Mono's signal chaining before the runtime starts.
+///
+/// Without it, Mono on Android does not remember the handlers that were installed before its own, so a SIGSEGV/SIGBUS
+/// in native code (IL2CPP, Unity, a plugin) never reaches them: `mono_sigsegv_signal_handler` falls through to
+/// `mono_handle_native_crash`, which prints to stdout (discarded on Android) and then calls `exit(-1)`
+/// (`mono_post_native_crash_handler`, mini-posix.c). `exit` runs static destructors on the crashing thread, and the
+/// next failure (for example a JNI DeleteGlobalRef CheckJNI abort in a game library's destructor) hides the first one.
+/// With chaining on, Mono still handles faults in JIT code itself (implicit null checks, stack overflow) and hands
+/// native faults to the previous handler: this Bootstrap's fatal-signal reporter, then debuggerd's tombstone.
+/// Xamarin.Android enables the same setting. Nothing is suppressed: the process still dies on a native crash.
+///
+/// Opt out with `--melonloader.nomonosignalchaining` (restores Mono's default). Returns whether chaining was set.
+fn enable_mono_signal_chaining() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    if !utils::host_diag::should_enable_mono_signal_chaining(&args) {
+        crate::log!("[Dotnet] Mono signal chaining left at Mono's default (--melonloader.nomonosignalchaining)");
+        return false;
+    }
+    let lib = match crate::mono_lib!() {
+        Ok(lib) => lib,
+        Err(e) => {
+            let _ = crate::warn!("[Dotnet] could not load libcoreclr.so early to enable signal chaining: {e}");
+            return false;
+        }
+    };
+    match lib.get_export_ptr("mono_set_signal_chaining") {
+        Ok(f) if !f.is_null() => {
+            let set_signal_chaining = unsafe { std::mem::transmute::<*mut c_void, extern "C" fn(i32)>(f) };
+            set_signal_chaining(1);
+            crate::log!(
+                "[Dotnet] Mono signal chaining enabled: native crashes go to the previous handlers (crash reporter, \
+                 debuggerd) instead of Mono's exit(-1)"
+            );
+            true
+        }
+        _ => {
+            let _ = crate::warn!("[Dotnet] libcoreclr.so does not export mono_set_signal_chaining; native crashes will \
+                                  end in Mono's exit(-1)");
+            false
+        }
+    }
+}
+
+/// The early `mono_set_signal_chaining` call only matters if hostpolicy then initialized the same libcoreclr.so copy.
+/// If it had loaded a different file, our copy would have no root domain.
+fn check_mono_library_identity() {
+    let Ok(lib) = crate::mono_lib!() else { return };
+    let domain = match lib.get_export_ptr("mono_get_root_domain") {
+        Ok(f) if !f.is_null() => unsafe { std::mem::transmute::<*mut c_void, extern "C" fn() -> *mut c_void>(f)() },
+        _ => return,
+    };
+    if domain.is_null() {
+        let _ = crate::warn!(
+            "[Dotnet] the libcoreclr.so loaded for signal chaining has no root domain: hostpolicy initialized a \
+             different copy, so signal chaining is NOT active"
+        );
+    } else {
+        crate::log!("[Dotnet] signal chaining applies to the initialized runtime (same libcoreclr.so)");
+    }
 }
 
 fn apply_mono_patches() -> Result<(), DynErr> {

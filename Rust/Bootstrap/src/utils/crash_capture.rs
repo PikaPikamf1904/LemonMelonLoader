@@ -7,7 +7,8 @@
 //!   hands the signal to the handler that was installed before it (normally Android's debuggerd, which still writes
 //!   the tombstone). It uses only raw syscalls and fixed buffers: no allocation, no locks, no dladdr (a crash inside
 //!   dlopen would deadlock on the linker lock), modules come from /proc/self/maps. Handlers installed later (Mono's)
-//!   run first; Mono passes native crashes on to the previous handler, so they still reach this one.
+//!   run first. Mono passes native (non-JIT) faults on to this handler only because base_assembly/dotnet.rs turns on
+//!   `mono_set_signal_chaining` before the runtime starts; by default Mono on Android calls `exit(-1)` instead.
 //! * Previous-run dump at the next launch: ApplicationExitInfo (Android 11+; reason, signal, description) plus the
 //!   system's trace of it (`previous-exit-trace.bin`, the tombstone protobuf for a native crash on Android 12+), and
 //!   `logcat -d` (the app may read its own log lines, which include the "Fatal signal" line and Mono's messages).

@@ -211,6 +211,54 @@ patches are also forced on the host.
 **Not verified:** any of this on the tablet; MonoMod's Arm64 code paths and the Mono JIT's arm64 backend (the host is
 x64); PreStart and Start end to end.
 
+### Fifth run (checkpoint 8151a88): touch "crash" was an engine-library swap, hidden by Mono's exit(-1)
+
+Device result: run 4's fixes work. No HarmonyException; `[Hook] ... one-instruction branch thunk; hooking its target`;
+`[Checkpoint] first il2cpp_runtime_invoke call reached the hook`. The app then looked alive until a touch, and the
+process ended with SIGABRT from a CheckJNI error. No `Internal_ActiveSceneChanged`, so PreStart never ran.
+
+Failure sequence, reconstructed from the user's logcat and backtrace with matching binaries (Build IDs checked):
+
+| Time | Event | Evidence |
+|---|---|---|
+| 39.657 | First `il2cpp_runtime_invoke` reaches the hook | Bootstrap checkpoint |
+| 39.894 | `Unable to find method AutoInitializeAdaptivePerformanceManaged` / `RegisterDescriptor` | logcat (Unity) |
+| ~39.89 | **First failure:** SIGSEGV in `il2cpp_method_get_param_count(NULL)` (libil2cpp 0x1d7f038 `ldrb w0,[x0,#0x52]`; the tombstone shows 0x1d7f034 because it subtracted 4 from the interrupted PC). The caller, libunity 0x1594f38, is `blr` through the global function pointer that the same code compares with a parameter count | disassembly of the fixture libil2cpp and of the libunity in the APK |
+| ~39.89 | Mono's `mono_sigsegv_signal_handler` (libcoreclr 0xe4ad0, mini-runtime.c:3896), not JIT code, signal chaining off, so `mono_handle_native_crash` (0x166530) then `mono_post_native_crash_handler` (0x1b38b8, mini-posix.c:909): **`exit(-1)` on Android**. Its report goes to stdout, which Android discards; the Bootstrap crash reporter never ran | `llvm-symbolizer` on `libcoreclr.so.dbg` of the identical build (e453237f) |
+| 39.900 | `exit` runs static destructors on the Unity thread: Swappy terminates its looper | logcat |
+| 39.919 | GameActivity's GameTextInput destructor (libgame 0x1e920, JNIEnv slot 22 = DeleteGlobalRef) uses the **main thread's** JNIEnv on Thread-3: CheckJNI `JNI DETECTED ERROR` | logcat; libgame disassembly |
+| 47.141 | `Runtime aborting`. The abort had waited 7 s, since ART suspends all threads to dump them first. The touch (47.121) only woke the UI thread | logcat |
+
+So the touch and the JNI error are secondary. The JNI error is a side effect of `exit` on a non-main thread, not a
+JNIEnv bug in the loader.
+
+**Root cause: the test APK carried the wrong engine library.** `tools/apk/build-test-apk.sh` gave the installer the
+LavaGang UnityDependencies `libunity.so` for 6000.4.2, and the installer always writes that over the game's own. Both
+say `6000.4.2f1 (7a4c1aeef971)`, but NeonDrop's is engine-code-stripped by its build: 21.8 MB, Build ID 991055ace3b002ee,
+and an extra `.note.unity` flag. The replacement is the full engine: 28.5 MB, Build ID 76363e14. Only the replacement
+contains the string `AutoInitializeAdaptivePerformanceManaged`. NeonDrop's managed code stripped that class: it is
+absent from global-metadata.dat and RuntimeInitializeOnLoads.json. So the full engine looked up a method that does not
+exist and passed the NULL result to IL2CPP. The game's own libunity never does this. The swap gave no benefit either:
+the replacement has no `.symtab` and no `scripting_method_invoke` symbol, so the stripped-libunity path in
+`Il2CppInteropHookFinderFixes` applies to both.
+
+Fixes:
+- `build-test-apk.sh` hands the installer the game's own `libunity.so`, so it stays byte-identical.
+  `LEMON_TEST_UNITY_DEPS_LIBUNITY=1` reproduces the old APK for comparison.
+- `tools/apk/check-game-libs.py`, run by `verify-apk.sh`, fails if any game `lib/*/*.so` other than `libmain.so`
+  differs from the original APK. On the round-4 APK it reports `libunity.so: replaced`.
+- Bootstrap calls `mono_set_signal_chaining(1)` before the runtime starts (`base_assembly/dotnet.rs`). Mono still
+  handles faults in JIT code. A native fault now goes to the Bootstrap reporter (`native-crash.log`) and then to
+  debuggerd (tombstone) with the real faulting frame. It no longer becomes `exit(-1)` plus a misleading secondary error.
+  Opt out: `--melonloader.nomonosignalchaining`. `Runtime/tests/signal-chaining/run.sh` proves both behaviours on the
+  host build of Mono 10.0.16: the previous handler runs with chaining, and Mono swallows the fault without it.
+- Invoke detour: PreStart/Start run at most once. An unreadable method name passes the call through instead of
+  aborting. A runtime without `mono_melonloader_thread_suspend_reload` gives an error message instead of a panic.
+
+**Not verified:** that the game reaches `Internal_ActiveSceneChanged` and PreStart with its own libunity (needs the
+device or an arm64 emulator, `tools/device/emulator-loop.sh`); signal chaining on Android/ART's libsigchain (host
+x64 only).
+
 ## 2. Test fixture
 
 `tools/fixtures/fetch-fixture.sh` downloads **NeonDrop v1.0.0** (MIT licence, verified from the repository's LICENSE
@@ -229,12 +277,14 @@ unverified.
 
 `tools/apk/build-test-apk.sh` patches the fixture with this repo's package using LemonLoader's MelonLoaderInstaller
 (GPL-3.0, cloned at pinned commit `ac443fc` into `.build/`, never committed) through a small driver
-(`tools/apk/PatchDriver`). It supplies the Unity 6000.4.2f1 `libunity.so` (pinned SHA-256) itself, because the
-installer's download step disables TLS validation and its version detection cannot read Unity 6 data. Output:
+(`tools/apk/PatchDriver`). It hands the installer the game's own `libunity.so` as the "Unity dependencies", because the
+installer otherwise downloads a full-engine `libunity.so` over the game's (with TLS validation disabled), and that
+library crashed NeonDrop (fifth run, above). Output:
 `Output/NeonDrop-patched.apk`, signed v2 with a fresh throwaway certificate (so each build has a different hash).
 `tools/apk/verify-apk.sh` runs Android's `apksig` verifier (pinned jar from Google Maven), checks manifest
 (`debuggable`, `extractNativeLibs`), and that the runtime, Bootstrap, main and Dobby libraries inside the APK are
-byte-identical to the verified package. The installer also adds storage and microphone permissions and
+byte-identical to the verified package, and that every game native library except `libmain.so` is byte-identical to the
+original APK. The installer also adds storage and microphone permissions and
 `requestLegacyExternalStorage`. Libraries inside the APK are deflated, which works because `extractNativeLibs=true`.
 Static checks only: **not installed or run anywhere yet.**
 

@@ -18,6 +18,22 @@ framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATIO
 guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
 Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
 
+## Fifth run: the "touch crash" (root cause found on the host, awaiting device confirmation)
+
+The run 4 fixes are confirmed (no HarmonyException; thunk redirect and first invoke logged). The app then died before
+the first scene. Root cause (ANDROID_VALIDATION.md "Fifth run"): our test APK swapped NeonDrop's engine-code-stripped
+`libunity.so` for the full UnityDependencies build. That build initialized AdaptivePerformance, whose managed side the
+game had stripped, and passed a NULL method to `il2cpp_method_get_param_count`. Mono's SIGSEGV handler then called
+`exit(-1)` (its Android default without signal chaining). The JNI DeleteGlobalRef abort and the touch were side
+effects of that `exit`. Fixed:
+- The APK keeps the game's own `libunity.so`, and `verify-apk.sh` checks every game library against the original.
+- Bootstrap enables Mono signal chaining, so the first native fault reaches `native-crash.log` and the tombstone
+  (opt-out `--melonloader.nomonosignalchaining`).
+- The invoke detour runs PreStart/Start once and passes through instead of aborting on an unreadable name.
+
+Emulator: `tools/device/emulator-loop.sh` (install, launch, idle, tap, logs; original vs patched; refuses physical
+devices). The cloud container has no adb or linked computer, so it has not been run.
+
 ## Fourth tablet run: Harmony on .NET 10 Mono, export-thunk hooks (fixed on the host, awaiting device confirmation)
 
 Managed Initialize now completes on the tablet. The run logged a Harmony `LocalBuilder` exception from

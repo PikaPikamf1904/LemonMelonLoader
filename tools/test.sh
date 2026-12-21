@@ -12,10 +12,13 @@ tools/test-package.sh
 tools/test-framework-layout.sh
 tools/test-host-diag.sh
 tools/test-il2cpp-exports.sh
+tools/apk/test-check-game-libs.sh
 tools/device/test-device-tools.sh
+tools/device/test-emulator-loop.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh
+Runtime/tests/signal-chaining/run.sh
 dotnet test Performance/MelonLoader.Performance.Tests -c Release -p:SolutionDir="$ROOT/"
 dotnet build Performance/Benchmarks/LemonBench -c Release -p:SolutionDir="$ROOT/"
 BENCH=Performance/Benchmarks/LemonBench/bin/Release/net8.0/LemonBench

@@ -71,6 +71,18 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
     New APK. Host-verified only.
 
+16. Fifth run (run 4 fixes confirmed; then SIGABRT from CheckJNI after a touch, before the first scene). Root cause:
+    the test APK replaced the game's engine-stripped `libunity.so` with the full UnityDependencies build. That build
+    called `il2cpp_method_get_param_count(NULL)` for stripped AdaptivePerformance code, Mono's handler then called
+    `exit(-1)`, and a GameTextInput destructor hit CheckJNI.
+    - `build-test-apk.sh` keeps the game's `libunity.so`; `check-game-libs.py` (in `verify-apk.sh`) guards every game lib.
+    - Bootstrap enables `mono_set_signal_chaining` before Mono starts (opt-out `--melonloader.nomonosignalchaining`);
+      host test `Runtime/tests/signal-chaining` on Mono 10.0.16.
+    - Invoke detour: one-shot start, pass-through on unreadable names, no panic on a missing runtime export.
+    - `tools/device/emulator-loop.sh` + fake-adb test; not run (no adb or emulator reachable from the container).
+
+    New APK. Host-verified only.
+
 ## Open blockers
 
 - The .NET 10 runtime starts Mono on the tablet (run 3); everything after `apply_mono_patches` is unconfirmed on a device, and the

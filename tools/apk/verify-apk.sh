@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Independent checks of a patched LemonLoader test APK. Usage: tools/apk/verify-apk.sh APK PACKAGE_DIR PKG_ID
+# Independent checks of a patched LemonLoader test APK.
+# Usage: tools/apk/verify-apk.sh APK PACKAGE_DIR PKG_ID [ORIGINAL_APK]   (default original: .build/apk/fixture/NeonDrop.apk)
 # Uses Android's own apksig library (Apache-2.0, downloaded from Google's Maven and SHA-256 pinned).
 # Nothing here installs or runs the APK; it proves structure and signature, not runtime behaviour.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
-APK="${1:?apk}"; PKGDIR="${2:?package dir}"; PKGID="${3:?package id}"
+APK="${1:?apk}"; PKGDIR="${2:?package dir}"; PKGID="${3:?package id}"; ORIG="${4:-$ROOT/.build/apk/fixture/NeonDrop.apk}"
 WORK="$ROOT/.build/apk"; mkdir -p "$WORK/apksig"
 JAR="$WORK/apksig/apksig-8.5.0.jar"; JAR_SHA=c4f6fdf2148490296f422a7eb37647ea11d1c3b02f1f2349c33ce257f3c29b1f
 if [ ! -f "$JAR" ] || [ "$(sha256sum "$JAR" | cut -d' ' -f1)" != "$JAR_SHA" ]; then
@@ -62,5 +63,13 @@ with tempfile.TemporaryDirectory() as td:
 print("  manifest:", {k: app.get(k) for k in ("debuggable", "extractNativeLibs", "requestLegacyExternalStorage")})
 print("  payload files match package:", len(pairs))
 PY
+# The game's own native libraries (libunity.so, libil2cpp.so, ...) must be untouched; only libmain.so is replaced.
+if [ -f "$ORIG" ]; then
+  out="$(python3 -I "$HERE/check-game-libs.py" "$ORIG" "$APK" 2>&1)" && ok "game native libraries unchanged" \
+    || bad "game native libraries changed by patching"
+  echo "$out" | sed 's/^/  /'
+else
+  bad "original APK not found at $ORIG (needed to check that game libraries are unchanged)"
+fi
 echo "SHA-256 $(sha256sum "$APK" | cut -d' ' -f1)  $APK"
 [ "$fail" = 0 ] && echo "APK_VERIFIED (static checks only; not run on a device)" || { echo "APK_FAILED"; exit 1; }

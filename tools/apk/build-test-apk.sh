@@ -22,12 +22,21 @@ W=.build/apk; rm -rf "$W/job"; mkdir -p "$W/job/in" "$W/udeps/arm64-v8a"
 tools/fixtures/fetch-fixture.sh "$W/fixture"            # SHA-256 + content checks
 cp "$W/fixture/NeonDrop.apk" "$W/job/in/target.apk"; cp "$PKGDIR/installer-data/lemon-data.zip" "$W/job/in/"
 
-LIB="$W/udeps/arm64-v8a/libunity.so"
-if [ ! -f "$LIB" ] || [ "$(sha256sum "$LIB" | cut -d' ' -f1)" != "$UNITY_LIB_SHA" ]; then
+# The installer always writes a libunity.so over the game's: it downloads one (its download step disables TLS
+# certificate validation) unless it is given a local "Unity dependencies" zip. We give it a zip holding the game's
+# OWN libunity.so, so the engine library stays byte-identical. The UnityDependencies build is the full engine of the
+# same Unity version, while NeonDrop ships an engine-code-stripped libunity.so; with the full one the engine
+# initialized AdaptivePerformance, whose managed side the game had stripped, logged "Unable to find method
+# AutoInitializeAdaptivePerformanceManaged", called il2cpp_method_get_param_count(NULL) and crashed (device round 5).
+# Set LEMON_TEST_UNITY_DEPS_LIBUNITY=1 only to reproduce that old behaviour; verify-apk.sh then fails on purpose.
+rm -rf "$W/udeps"; mkdir -p "$W/udeps/arm64-v8a"; LIB="$W/udeps/arm64-v8a/libunity.so"
+if [ "${LEMON_TEST_UNITY_DEPS_LIBUNITY:-0}" = 1 ]; then
   curl -fsSL -o "$LIB" "https://github.com/LavaGang/MelonLoader.UnityDependencies/releases/download/$UNITY_DEPS_TAG/libunity.so.arm64-v8a"
   [ "$(sha256sum "$LIB" | cut -d' ' -f1)" = "$UNITY_LIB_SHA" ] || { echo "libunity hash mismatch" >&2; exit 1; }
+else
+  unzip -p "$W/fixture/NeonDrop.apk" lib/arm64-v8a/libunity.so > "$LIB"
+  [ -s "$LIB" ] || { echo "fixture has no lib/arm64-v8a/libunity.so" >&2; exit 1; }
 fi
-# A local zip makes the installer skip its own download step (which disables TLS certificate validation).
 (cd "$W/udeps" && rm -f ../job/in/unity-deps.zip && zip -qr "../job/in/unity-deps.zip" arm64-v8a)
 
 if [ ! -d "$W/installer/.git" ]; then git clone -q https://github.com/LemonLoader/MelonLoaderInstaller.git "$W/installer"; fi
@@ -36,4 +45,4 @@ dotnet build "$HERE/PatchDriver" -c Release -p:InstallerDir="$ROOT/$W/installer"
 dotnet "$W/driver/PatchDriver.dll" "$ROOT/$W/job" "$PKGID" "$UNITY" | tail -8
 
 mkdir -p Output; cp "$W/job/out/base.apk" Output/NeonDrop-patched.apk
-tools/apk/verify-apk.sh Output/NeonDrop-patched.apk "$PKGDIR" "$PKGID"
+tools/apk/verify-apk.sh Output/NeonDrop-patched.apk "$PKGDIR" "$PKGID" "$W/fixture/NeonDrop.apk"

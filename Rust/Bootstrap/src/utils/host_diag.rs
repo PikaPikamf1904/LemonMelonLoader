@@ -25,6 +25,8 @@ pub const FRAMEWORK_MISSING_FAILURE: u32 = 0x8000_8096;
 
 /// Launch option that disables hostfxr tracing.
 pub const NO_TRACE_ARG: &str = "--melonloader.nohosttrace";
+/// Opt-out for Mono signal chaining (base_assembly/dotnet.rs `enable_mono_signal_chaining`).
+pub const NO_MONO_SIGNAL_CHAINING_ARG: &str = "--melonloader.nomonosignalchaining";
 
 /// Names from [`FRAMEWORK_FILES`] that are absent from `fx_dir`.
 pub fn missing_framework_files(fx_dir: &Path) -> Vec<&'static str> {
@@ -124,6 +126,12 @@ pub fn describe_runtimeconfig(path: &Path) -> Vec<String> {
 /// environment already configured `COREHOST_TRACE` (then leave it alone).
 pub fn should_enable_trace(args: &[String], existing_env: Option<&str>) -> bool {
     existing_env.is_none() && !args.iter().any(|a| a == NO_TRACE_ARG)
+}
+
+/// Whether to call `mono_set_signal_chaining(1)` before the runtime starts: on unless the user opted out with
+/// [`NO_MONO_SIGNAL_CHAINING_ARG`].
+pub fn should_enable_mono_signal_chaining(args: &[String]) -> bool {
+    !args.iter().any(|a| a == NO_MONO_SIGNAL_CHAINING_ARG)
 }
 
 /// Environment variables that make hostfxr/hostpolicy write a verbose trace to `trace_file`.
@@ -257,6 +265,13 @@ mod tests {
         assert!(should_enable_trace(&[], None));
         assert!(!should_enable_trace(&[NO_TRACE_ARG.to_string()], None));
         assert!(!should_enable_trace(&[], Some("0")));
+    }
+
+    #[test]
+    fn mono_signal_chaining_is_on_unless_opted_out() {
+        assert!(should_enable_mono_signal_chaining(&[]));
+        assert!(should_enable_mono_signal_chaining(&["--melonloader.debug".to_string()]));
+        assert!(!should_enable_mono_signal_chaining(&[NO_MONO_SIGNAL_CHAINING_ARG.to_string()]));
     }
 
     #[test]

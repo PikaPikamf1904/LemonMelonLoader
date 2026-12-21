@@ -12,6 +12,9 @@ lazy_static! {
 
 #[cfg(target_os = "android")]
 static FIRST_CALL_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// PreStart/Start run once, even if another thread reports a scene change before the hook is detached.
+static START_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static NAME_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn detour(
     method: *mut Il2CppMethod,
@@ -41,17 +44,27 @@ fn detour_inner(
 
     let runtime = runtime!()?;
 
-    let safe_method = UnityMethod::new(method.cast())?;
-    let name = safe_method.get_name(runtime)?;
+    // A method whose name cannot be read is not the one we wait for: pass the call through instead of aborting the
+    // game from inside its own il2cpp_runtime_invoke.
+    let name = match UnityMethod::new(method.cast()).and_then(|m| m.get_name(runtime)) {
+        Ok(name) => name,
+        Err(e) => {
+            if !NAME_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                let _ = crate::warn!("[Hook] il2cpp_runtime_invoke: could not read a method name ({e}); passing through");
+            }
+            return Ok(result);
+        }
+    };
 
-    if name.contains("Internal_ActiveSceneChanged") {
+    if name.contains("Internal_ActiveSceneChanged") && !START_CLAIMED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         debug!("Detaching hook from il2cpp_runtime_invoke")?;
         trampoline.unhook()?;
 
         debug!("Resetting mono thread")?;
 
         let lib = crate::mono_lib!()?;
-        let thread_suspend_reload = lib.exports.mono_melonloader_thread_suspend_reload.as_ref().unwrap();
+        let thread_suspend_reload = lib.exports.mono_melonloader_thread_suspend_reload.as_ref()
+            .ok_or("libcoreclr.so has no mono_melonloader_thread_suspend_reload (runtime built without the Lemon patch)")?;
         thread_suspend_reload();
         
         debug!("Mono thread reset")?;
