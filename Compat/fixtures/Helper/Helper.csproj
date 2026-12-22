@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Fixture Mod Helper</AssemblyName>
+  </PropertyGroup>
+  <Target Name="Rename" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(OutputPath)../mods/FixtureHelper.dll" />
+  </Target>
+</Project>

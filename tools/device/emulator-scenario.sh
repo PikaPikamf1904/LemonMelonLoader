@@ -4,18 +4,20 @@
 #   play       press PLAY and tap in the game; the example mod must keep logging
 #   resume     home button, then back: same process, mod still logging
 #   relaunch   restart with cached assemblies: first Update again, no generation
-#   all        all of them
+#   compat     restart with LemonDiagnostics and the fixture mods (Compat/fixtures/build.sh): what desktop mods need works
+#   all        all but compat
 #
 # Usage: ADB=$(tools/device/emulator-setup.sh adb) tools/device/emulator-scenario.sh STAGE --apk FILE --mods DIR --out DIR
-#   --mods: folder with PerformanceMonitorMod.dll and MelonLoader.Performance.dll (the package's Examples/)
+#   --mods: folder with PerformanceMonitorMod.dll, MelonLoader.Performance.dll and, for compat, LemonDiagnostics.dll (the
+#           package's Examples/); compat also needs --fixtures .build/fixtures-bin/mods
 # "clean" takes 30-45 minutes in software emulation. Screenshots (*.png) and logs go to --out; look at the screenshots,
 # the script cannot judge a picture. Refuses anything but an emulator. Exit: 0 passed, 1 failed, 2 usage.
 set -uo pipefail
 STAGE="${1:-}"; [ $# -gt 0 ] && shift
-APK=""; MODS=""; OUT=""; PKG=com.mycompany.neondrop
-while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; *) break ;; esac; shift 2; done
-case "$STAGE" in clean|play|resume|relaunch|all) ;; *) STAGE="" ;; esac
-[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+APK=""; MODS=""; OUT=""; FIXTURES=""; PKG=com.mycompany.neondrop
+while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; --fixtures) FIXTURES="$2" ;; *) break ;; esac; shift 2; done
+case "$STAGE" in clean|play|resume|relaunch|compat|all) ;; *) STAGE="" ;; esac
+[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,16p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 ADB_BIN="${ADB:-adb}"; WAIT="${SCENARIO_SLEEP:-sleep}"
 DATA="/sdcard/MelonLoader/$PKG"; LOGS="$DATA/MelonLoader"; ACTIVITY="$PKG/com.unity3d.player.UnityPlayerGameActivity"
 sh_() { "$ADB_BIN" shell "$@" 2>/dev/null | tr -d '\r'; }
@@ -95,6 +97,37 @@ stage_relaunch() {
   sh_ "am force-stop $PKG" >/dev/null; telemetry_on; launch; wait_update 1200
   [ -z "$(sh_ "grep -h 'Writing assemblies' $LOGS/Latest.log")" ] || die "assemblies were generated again"
   ok "relaunch: first Update with cached assemblies"; check_mod; wait_telemetry "mod callbacks running"; no_crash; shot relaunch
+}
+
+stage_compat() {
+  local f=LemonDiagnostics.dll x=(ADependent.dll AOtherGame.dll FixtureHelper.dll) p t=0 text
+  [ -f "$MODS/$f" ] && [ -f "$FIXTURES/${x[0]}" ] || { echo "ERROR: compat needs --mods with $f and --fixtures" >&2; exit 2; }
+  sh_ "am force-stop $PKG" >/dev/null; telemetry_on
+  "$ADB_BIN" push "$MODS/$f" "${x[@]/#/$FIXTURES/}" "$DATA/Mods/" >/dev/null || die "push mods"
+  launch; wait_update 1200
+  until [ -n "$(sh_ "grep -h 'diag frames' $LOGS/Latest.log")" ]; do [ $t -lt 300 ] || die "no diagnostic frame report"; "$WAIT" 10; t=$((t + 10)); done
+  shot compat; collect; text="$(sh_ "cat $LOGS/Latest.log")"
+  sh_ "cd $DATA/Mods && rm -f $f ${x[*]}" >/dev/null # the other stages expect exactly one mod
+  while IFS='|' read -r what want; do
+    grep -qF -- "$want" <<<"$text" && ok "$what" || { echo "MISSING: $want"; p=1; }
+  done <<'WANT'
+game identified|Game Name: NeonDrop
+developer identified|Game Developer: MyCompany
+net6 x64 mod binary runs|diag callback first-update
+Harmony on managed code|diag probe harmony-managed OK
+Harmony on game code|diag probe harmony-il2cpp OK
+run-time code generation|diag probe dynamic-code OK
+Windows call fails cleanly|diag probe windows-call OK not available
+starting a program fails cleanly|diag probe start-program OK not available
+overlay drawn|diag probe overlay OK
+helper found under its assembly name|fixture helper sees "Fixture Dependent" from assembly "ADependent"
+one broken patch is skipped|fixture skipped BrokenPatch
+the next patch still works|fixture dependent value 42
+mod for another game refused|'BloonsTD6' by Ninja Kiwi
+WANT
+  [ -z "${p:-}" ] || die "compatibility checks missing"
+  if grep -E 'probe .* FAIL' <<<"$text"; then die "a diagnostic probe failed"; fi
+  no_crash
 }
 
 [ "$("$ADB_BIN" get-state 2>/dev/null | tr -d '\r')" = device ] || { echo "ERROR: no device" >&2; exit 2; }

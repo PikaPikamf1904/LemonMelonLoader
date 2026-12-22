@@ -33,7 +33,8 @@ for p in \
   Dependencies/SupportModules/Il2Cpp/Il2Cpp.csproj \
   Dependencies/Il2CppAssemblyGenerator/Il2CppAssemblyGenerator.csproj \
   Performance/MelonLoader.Performance/MelonLoader.Performance.csproj \
-  Performance/Examples/PerformanceMonitorMod/PerformanceMonitorMod.csproj ; do
+  Performance/Examples/PerformanceMonitorMod/PerformanceMonitorMod.csproj \
+  Performance/Examples/LemonDiagnostics/LemonDiagnostics.csproj ; do
   dotnet build "$p" -c "$CONFIG" -p:SolutionDir="$ROOT/"
 done
 

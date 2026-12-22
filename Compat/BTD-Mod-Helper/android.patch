@@ -1,0 +1,367 @@
+diff --git a/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs b/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs
+index 375210b..12417a6 100644
+--- a/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs	
++++ b/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs	
+@@ -15,6 +15,8 @@ public static class FileDialogHelper
+     /// </summary>
+     public static void PrepareNativeDlls()
+     {
++        if (PlatformHelper.IsAndroid) return; // They are Windows libraries
++
+         foreach (var dll in Dlls)
+         {
+             try
+diff --git a/BloonsTD6 Mod Helper/Api/Helpers/PlatformHelper.cs b/BloonsTD6 Mod Helper/Api/Helpers/PlatformHelper.cs
+new file mode 100644
+index 0000000..11e72f8
+--- /dev/null
++++ b/BloonsTD6 Mod Helper/Api/Helpers/PlatformHelper.cs	
+@@ -0,0 +1,36 @@
++using System;
++using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.UI_New.Popups;
++using MelonLoader.Utils;
++namespace BTD_Mod_Helper.Api.Helpers;
++
++/// <summary>
++/// Which desktop-only features exist on the platform the game is running on
++/// </summary>
++public static class PlatformHelper
++{
++    /// <summary>
++    /// Whether the game is running on Android (LemonLoader)
++    /// </summary>
++    public static bool IsAndroid { get; } =
++        MelonUtils.CurrentPlatform == MelonPlatformAttribute.CompatiblePlatforms.ANDROID;
++
++    /// <summary>
++    /// Whether the Windows Steam API library is absent, so patches that need it are expected to fail
++    /// </summary>
++    internal static bool NoSteam => ModHelper.IsEpic || IsAndroid;
++
++    /// <summary>
++    /// Whether Windows' own file dialogs can be shown
++    /// </summary>
++    internal static bool HasFileDialogs => !IsAndroid && !MelonUtils.IsUnderWineOrSteamProton();
++
++    /// <summary>
++    /// Tells the player something that a desktop build would do for them
++    /// </summary>
++    internal static void Tell(string message)
++    {
++        ModHelper.Msg(message);
++        PopupScreen.instance.SafelyQueue(screen => screen.ShowOkPopup(message));
++    }
++}
+diff --git a/BloonsTD6 Mod Helper/Api/Helpers/ProcessHelper.cs b/BloonsTD6 Mod Helper/Api/Helpers/ProcessHelper.cs
+index d9c7a5e..6d4b43c 100644
+--- a/BloonsTD6 Mod Helper/Api/Helpers/ProcessHelper.cs	
++++ b/BloonsTD6 Mod Helper/Api/Helpers/ProcessHelper.cs	
+@@ -30,6 +30,13 @@ public static class ProcessHelper
+             return;
+         }
+ 
++        if (PlatformHelper.IsAndroid)
++        {
++            // An Android app can't start itself again after it has exited
++            PlatformHelper.Tell("Close the game and open it again to apply the changes");
++            return;
++        }
++
+         var separator = MelonUtils.IsUnderWineOrSteamProton() ? "&" : "&&";
+         Process.Start(new ProcessStartInfo
+         {
+@@ -75,6 +82,20 @@ public static class ProcessHelper
+ 
+     private static void Open(string target)
+     {
++        if (PlatformHelper.IsAndroid)
++        {
++            if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
++            {
++                UnityEngine.Application.OpenURL(target);
++            }
++            else
++            {
++                // Other apps can't be handed a path inside the game's own storage
++                PlatformHelper.Tell($"Files are at:\n{target}");
++            }
++            return;
++        }
++
+         if (!MelonUtils.IsUnderWineOrSteamProton())
+         {
+             Process.Start(new ProcessStartInfo(target)
+diff --git a/BloonsTD6 Mod Helper/Api/Helpers/QuickEdit.cs b/BloonsTD6 Mod Helper/Api/Helpers/QuickEdit.cs
+index 4641904..ae8195b 100644
+--- a/BloonsTD6 Mod Helper/Api/Helpers/QuickEdit.cs	
++++ b/BloonsTD6 Mod Helper/Api/Helpers/QuickEdit.cs	
+@@ -17,6 +17,13 @@ public static class QuickEdit
+     /// <returns>The edited text</returns>
+     public static string EditText(string text, string fileName, bool deleteAfter = true)
+     {
++        if (PlatformHelper.IsAndroid)
++        {
++            // There is no external editor to start and wait for
++            ModHelper.Warning("Quick Edit needs a desktop text editor and is not available on Android");
++            return text;
++        }
++
+         FileIOHelper.SaveFile(fileName, text);
+ 
+         var path = Path.Combine(FileIOHelper.sandboxRoot, fileName);
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/BackupCreator.cs b/BloonsTD6 Mod Helper/Api/Internal/BackupCreator.cs
+index 6f097c9..c0b1f8f 100644
+--- a/BloonsTD6 Mod Helper/Api/Internal/BackupCreator.cs	
++++ b/BloonsTD6 Mod Helper/Api/Internal/BackupCreator.cs	
+@@ -35,10 +35,10 @@ internal class BackupCreator
+         }
+ 
+         ModHelper.Log("Creating Profile Backup...");
+-        var originalPath = $"{saveDir}\\Profile.save";
++        var originalPath = Path.Combine(saveDir, "Profile.save");
+ 
+         var time = DateTime.Now.ToString().Replace("/", "-").Replace(":", ".");
+-        var copyPath = $"{_backupDir}\\Profile_{time}.Save";
++        var copyPath = Path.Combine(_backupDir, $"Profile_{time}.Save");
+         File.Copy(originalPath, copyPath);
+ 
+         while (IsOverMaxBackups())
+@@ -57,7 +57,7 @@ internal class BackupCreator
+         var files = GetAllBackups();
+         foreach (var file in files)
+         {
+-            var destFileName = $"{newBackupDir}\\{file.Name}.{file.Extension}";
++            var destFileName = Path.Combine(newBackupDir, $"{file.Name}.{file.Extension}");
+             try
+             {
+                 File.Move(file.FullName, destFileName);
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/ConsoleHandler.cs b/BloonsTD6 Mod Helper/Api/Internal/ConsoleHandler.cs
+index 6039fa8..be0cca8 100644
+--- a/BloonsTD6 Mod Helper/Api/Internal/ConsoleHandler.cs	
++++ b/BloonsTD6 Mod Helper/Api/Internal/ConsoleHandler.cs	
+@@ -1,3 +1,4 @@
++using BTD_Mod_Helper.Api.Helpers;
+ using System;
+ using System.Collections;
+ using System.Collections.Generic;
+@@ -554,6 +555,7 @@ internal static class ConsoleHandler
+ 
+     internal static void SetupMelonConsole()
+     {
++        if (PlatformHelper.IsAndroid) return; // No console window
+         if (!MelonMain.UnlockConsoleInput && !Application.isBatchMode) return;
+ 
+         var consoleHandle = GetStdHandle(STD_INPUT_HANDLE);
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs b/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs
+index 5295446..6edacf4 100644
+--- a/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs	
++++ b/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs	
+@@ -452,6 +452,12 @@ internal static class ModHelperGithub
+ 
+     public static async Task<string> DownloadAsset(ModHelperData mod, ReleaseAsset releaseAsset, bool showPopup = true)
+     {
++        if (PlatformHelper.IsAndroid && mod.Mod is MelonMain)
++        {
++            PlatformHelper.Tell("The released Mod Helper is a Windows build. Update the Android build by hand.");
++            return "";
++        }
++
+         if (mod.ManualDownload)
+         {
+             ProcessHelper.OpenURL(releaseAsset.BrowserDownloadUrl);
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/ResourceHandler.cs b/BloonsTD6 Mod Helper/Api/Internal/ResourceHandler.cs
+index 5bc890a..6875230 100644
+--- a/BloonsTD6 Mod Helper/Api/Internal/ResourceHandler.cs	
++++ b/BloonsTD6 Mod Helper/Api/Internal/ResourceHandler.cs	
+@@ -1,4 +1,5 @@
+-﻿using System;
++﻿using BTD_Mod_Helper.Api.Helpers;
++using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.IO.Compression;
+@@ -10,6 +11,7 @@ using Il2CppAssets.Scripts.Unity.Audio;
+ using Il2CppNinjaKiwi.Common.ResourceUtils;
+ using NAudio.Vorbis;
+ using NAudio.Wave;
++using NLayer.NAudioSupport;
+ using UnityEngine;
+ using UnityEngine.AddressableAssets;
+ namespace BTD_Mod_Helper.Api.Internal;
+@@ -240,6 +242,25 @@ public static class ResourceHandler
+         return index >= 0 ? normalized[(index + 1)..] : normalized;
+     }
+ 
++    /// <summary>
++    /// Decodes MP3 in managed code, for platforms without Windows Media Foundation
++    /// </summary>
++    internal static WaveStream GetManagedMp3Stream(Stream stream)
++    {
++        if (!stream.CanSeek)
++        {
++            var copy = new MemoryStream();
++            stream.CopyTo(copy);
++            copy.Position = 0;
++            stream = copy;
++        }
++
++        return new Mp3FileReaderBase(stream, format => new Mp3FrameDecompressor(format));
++    }
++
++    private static NotSupportedException NeedsMediaFoundation(string extension) =>
++        new($"{extension} audio is decoded by Windows Media Foundation. Use wav, ogg or mp3 on Android.");
++
+     /// <summary>
+     /// Turns a stream into a WaveStream based on file extension
+     /// </summary>
+@@ -247,6 +268,8 @@ public static class ResourceHandler
+     {
+         "wav" => new WaveFileReader(stream),
+         "ogg" => new VorbisWaveReader(stream),
++        "mp3" when PlatformHelper.IsAndroid => GetManagedMp3Stream(stream),
++        "flac" or "wma" or "aac" or "m4a" when PlatformHelper.IsAndroid => throw NeedsMediaFoundation(extension),
+         "mp3" or "flac" or "wma" or "aac" or "m4a" => new StreamMediaFoundationReader(stream),
+         _ => throw new FormatException($"Invalid for audio extension {extension}")
+     };
+@@ -258,6 +281,8 @@ public static class ResourceHandler
+     {
+         "wav" => new WaveFileReader(filePath),
+         "ogg" => new VorbisWaveReader(filePath),
++        "mp3" when PlatformHelper.IsAndroid => GetManagedMp3Stream(new MemoryStream(File.ReadAllBytes(filePath))),
++        "flac" or "wma" or "aac" or "m4a" when PlatformHelper.IsAndroid => throw NeedsMediaFoundation(Path.GetExtension(filePath)),
+         "mp3" or "flac" or "wma" or "aac" or "m4a" => new MediaFoundationReader(filePath),
+         _ => throw new FormatException($"Invalid for audio extension {Path.GetExtension(filePath)}")
+     };
+diff --git a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs
+index 74f9044..ade6b76 100644
+--- a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs	
++++ b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs	
+@@ -39,7 +39,7 @@ public abstract class ModSettingPath : ModSetting<string>
+         var button = option.BottomRow.AddButton(
+             new Info("Input", 1500, 150), VanillaSprites.BlueInsertPanelRound, new Action(() =>
+             {
+-                if (!MelonUtils.IsUnderWineOrSteamProton())
++                if (PlatformHelper.HasFileDialogs)
+                 {
+                     FileDialogHelper.PrepareNativeDlls();
+ 
+diff --git a/BloonsTD6 Mod Helper/BloonsMod.cs b/BloonsTD6 Mod Helper/BloonsMod.cs
+index 820cace..41df45a 100644
+--- a/BloonsTD6 Mod Helper/BloonsMod.cs	
++++ b/BloonsTD6 Mod Helper/BloonsMod.cs	
+@@ -1,4 +1,5 @@
+-﻿using System;
++﻿using BTD_Mod_Helper.Api.Helpers;
++using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Linq;
+@@ -180,7 +181,7 @@ public abstract class BloonsMod : MelonMod, IModSettings
+         {
+             var message = e.InnerException?.Message ?? e.Message;
+ 
+-            if (ModHelper.IsEpic && message.Contains("Il2CppFacepunch.Steamworks")) return;
++            if (PlatformHelper.NoSteam && message.Contains("Il2CppFacepunch.Steamworks")) return;
+ 
+             LoadError($"Failed to apply patch(es) in {type.Name}");
+             LoggerInstance.Error(message);
+diff --git a/BloonsTD6 Mod Helper/BloonsTD6 Mod Helper.csproj b/BloonsTD6 Mod Helper/BloonsTD6 Mod Helper.csproj
+index 4f04bdb..a4cd4cd 100644
+--- a/BloonsTD6 Mod Helper/BloonsTD6 Mod Helper.csproj	
++++ b/BloonsTD6 Mod Helper/BloonsTD6 Mod Helper.csproj	
+@@ -1,6 +1,8 @@
+ ﻿<Project Sdk="Microsoft.NET.Sdk">
+     <PropertyGroup>
+-        <TargetFramework>net6.0</TargetFramework>
++        <!--LemonLoader (Android) ships a net8 MelonLoader: build with ModHelperTargetFramework=net8.0-->
++        <ModHelperTargetFramework Condition="'$(ModHelperTargetFramework)' == ''">net6.0</ModHelperTargetFramework>
++        <TargetFramework>$(ModHelperTargetFramework)</TargetFramework>
+         <RootNamespace>BTD_Mod_Helper</RootNamespace>
+         <Configurations>Debug;Release;ReleaseLite</Configurations>
+         <Nullable>warnings</Nullable>
+@@ -13,7 +15,7 @@
+         <DontReferenceModHelper>true</DontReferenceModHelper> <!--Ignoring the reference to itself from btd6.targets-->
+         <ProjectName>Btd6ModHelper</ProjectName> <!--Just rename the DLL that gets put in mods without renaming the Assembly-->
+         <DontCopyLaunchSettings>true</DontCopyLaunchSettings> <!--Custom launchSettings for Mod Helper-->
+-        <IncludeLibs>Ookii.Dialogs.WinForms;FuzzySharp;NfdSharp;NAudio;NAudio.Wasapi;NAudio.Core;NAudio.WinMM;NAudio.Vorbis;NVorbis;CommandLine;TextCopy</IncludeLibs>
++        <IncludeLibs>Ookii.Dialogs.WinForms;FuzzySharp;NfdSharp;NAudio;NAudio.Wasapi;NAudio.Core;NAudio.WinMM;NAudio.Vorbis;NVorbis;NLayer;NLayer.NAudioSupport;CommandLine;TextCopy</IncludeLibs>
+ 
+         <!--Documentation Settings-->
+         <DocumentationFile>bin\Debug\Btd6ModHelper.xml</DocumentationFile>
+@@ -41,6 +43,7 @@
+         <PackageReference Include="NAudio.WinMM" Version="2.2.1"/>
+         <PackageReference Include="NAudio.Vorbis.Latest" Version="1.5.1"/>
+         <PackageReference Include="NVorbis" Version="0.10.5"/>
++        <PackageReference Include="NLayer.NAudioSupport" Version="1.4.0"/>
+         <PackageReference Include="TextCopy" Version="6.2.1"/>
+     </ItemGroup>
+     <ItemGroup Condition="'$(Configuration)' != 'ReleaseLite'">
+diff --git a/BloonsTD6 Mod Helper/Extensions/BloonsModExt.cs b/BloonsTD6 Mod Helper/Extensions/BloonsModExt.cs
+index af81687..4c9ebd9 100644
+--- a/BloonsTD6 Mod Helper/Extensions/BloonsModExt.cs	
++++ b/BloonsTD6 Mod Helper/Extensions/BloonsModExt.cs	
+@@ -34,7 +34,7 @@ public static class BloonsTD6ModExt
+     [Obsolete("Mods don't generally store information under the mods directory anymore")]
+     public static string GetModDirectory(this BloonsMod bloonsMod, bool createIfNotExists)
+     {
+-        var path = $"{MelonEnvironment.ModsDirectory}\\{bloonsMod.GetModName()}";
++        var path = Path.Combine(MelonEnvironment.ModsDirectory, bloonsMod.GetModName());
+         if (createIfNotExists) Directory.CreateDirectory(path);
+         return path;
+     }
+diff --git a/BloonsTD6 Mod Helper/MelonMain.Settings.cs b/BloonsTD6 Mod Helper/MelonMain.Settings.cs
+index c50588c..0af5202 100644
+--- a/BloonsTD6 Mod Helper/MelonMain.Settings.cs	
++++ b/BloonsTD6 Mod Helper/MelonMain.Settings.cs	
+@@ -321,7 +321,9 @@ internal partial class MelonMain
+     };
+ 
+     public static readonly ModSettingFolder ModSourcesFolder =
+-        new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BTD6 Mod Sources"))
++        new(Path.Combine(PlatformHelper.IsAndroid
++            ? ModHelper.ModHelperDirectory
++            : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BTD6 Mod Sources"))
+         {
+             category = ModMaking,
+             description = "The folder where you keep the source codes for Mods",
+diff --git a/BloonsTD6 Mod Helper/MelonMain.cs b/BloonsTD6 Mod Helper/MelonMain.cs
+index cd04706..0e84ca8 100644
+--- a/BloonsTD6 Mod Helper/MelonMain.cs	
++++ b/BloonsTD6 Mod Helper/MelonMain.cs	
+@@ -113,7 +113,7 @@ internal partial class MelonMain : BloonsTD6Mod
+         }
+ 
+ #if !RELEASELITE
+-        if (AutoUpdate)
++        if (AutoUpdate && !PlatformHelper.IsAndroid) // Upstream releases would replace this build with a Windows one
+         {
+             // ReSharper disable once ConstantNullCoalescingCondition
+             (ModHelperGithub.populatingMods ?? Task.CompletedTask).ContinueWith(_ => UpdaterPlugin.CheckForUpdates());
+@@ -237,7 +237,7 @@ internal partial class MelonMain : BloonsTD6Mod
+                 }), "OK", null, "No", Popup.TransitionAnim.Scale));
+         }
+ 
+-        if (AutoUpdate)
++        if (AutoUpdate && !PlatformHelper.IsAndroid)
+         {
+             UpdaterPlugin.CheckUpdatedMods();
+         }
+diff --git a/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs b/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs
+index 6a21fb2..0f4e18b 100644
+--- a/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs	
++++ b/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs	
+@@ -674,12 +674,7 @@ internal class ModsMenu : ModGameMenu<ExtraSettingsScreen>
+                             var result = LocalizationHelper.ExportCurrentLocalization(selectedMod.Mod as BloonsMod);
+                             if (result != null)
+                             {
+-                                var viewFile = new Action(() => Process.Start(new ProcessStartInfo
+-                                {
+-                                    FileName = new FileInfo(result).DirectoryName,
+-                                    UseShellExecute = true,
+-                                    Verb = "open"
+-                                }));
++                                var viewFile = new Action(() => ProcessHelper.OpenFolder(new FileInfo(result).DirectoryName));
+ 
+                                 PopupScreen.instance.SafelyQueue(s => s.ShowPopup(PopupScreen.Placement.menuCenter,
+                                     LocalizationGenerated.Localize(), LocalizationGeneratedBody.Localize(),

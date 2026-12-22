@@ -20,15 +20,17 @@ case "$1" in
     *native-crash.log*) [ -n "${CRASH:-}" ] && echo native-crash.log ;;
     *"first Update reached"*|*"Support Module Loaded"*|*"1 Mod loaded"*) echo yes ;;
     *"Writing assemblies"*) [ -n "${REGEN:-}" ] && echo yes ;;
+    *"grep -h 'diag frames'"*) echo yes ;;
+    "cat "*Latest.log) sed -n "/^stage_compat/,/^WANT/{s/^[^|]*|//;/\(Game\|diag\|fixture\|by Ninja\)/p}" "$RUN_SCRIPT" | grep -v "${LACKS:-nothing-lacks}"; echo "${EXTRA:-}" ;;
     *"pm install"*) echo Success ;;
   esac ;;
 esac
 true
 FAKE
-chmod +x "$T/adb"; touch "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
+chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
 run() { # stage; environment selects the fault
   rm -rf "$T/st"; mkdir "$T/st"
-  FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --out "$T/out" >"$T/txt" 2>&1
+  RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" >"$T/txt" 2>&1
 }
 expect() { local want="$1" name="$2" text="$3" rc="$4"; [ "$rc" = "$want" ] && grep -q "$text" "$T/txt" && ok "$name" || bad "$name rc=$rc: $(cat "$T/txt")"; }
 run all; expect 0 "all stages pass" "PASS" $?
@@ -40,5 +42,8 @@ NOMOD=1 run play; expect 1 "mod callbacks stopped" "OnUpdate stopped" $?
 CRASH=1 run play; expect 1 "native crash" "native-crash.log exists" $?
 RESTARTED=1 run resume; expect 1 "new process after home" "died in the background" $?
 REGEN=1 run relaunch; expect 1 "generation on relaunch" "generated again" $?
+run compat; expect 0 "compat passes" "PASS: compat" $?
+LACKS="value 42" run compat; expect 1 "a missing compat line fails" "MISSING: fixture dependent value 42" $?
+EXTRA="diag probe overlay FAIL x" run compat; expect 1 "a failed probe fails" "diagnostic probe failed" $?
 run bogus; expect 2 "unknown stage" "Usage" $?
 echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]
