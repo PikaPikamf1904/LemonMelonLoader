@@ -26,6 +26,7 @@ make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh
 Runtime/tests/mod-loading/run.sh
+Runtime/tests/asset-stream/run.sh
 Runtime/tests/signal-chaining/run.sh
 Runtime/tests/gc-suspend/run.sh
 Runtime/tests/assembly-generation/run.sh

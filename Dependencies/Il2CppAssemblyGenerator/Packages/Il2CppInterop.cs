@@ -33,7 +33,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
         {
             if (Config.Values.UseInterop)
             {
-                return ExecuteInterop();
+                // On its own thread for the same reason as Cpp2IL: the game would otherwise start with its whole model
+                // (over 1 GB) still in memory.
+                bool success = false;
+                IdleStacks.Run("ML-Interop", model => success = ExecuteInterop(model));
+                Core.Logger.Msg($"Released the interop model: {GC.GetTotalMemory(false) >> 20} MB of managed memory left");
+                return success;
             }
             
             if (Execute(new string[] {
@@ -53,7 +58,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             return false;
         }
 
-        private bool ExecuteInterop()
+        private bool ExecuteInterop(WeakReference model)
         {
             Core.Logger.Msg("Reading dumped assemblies for interop generation...");
 
@@ -65,6 +70,8 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 .Select(f => f.Assembly)
                 .ToList();
             
+            model.Target = inputAssemblies.FirstOrDefault();
+
             var unityLibs = Core.unitydependencies.LibrariesDirectoryOrNull();
             if (unityLibs == null)
                 Core.Logger.Warning("No Unity base libraries: unstripping is skipped for this generation.");

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 namespace MelonLoader.Il2CppAssemblyGenerator;
@@ -13,6 +14,24 @@ internal static class IdleStacks
 {
     private const int ScrubBytes = 128 * 1024;
     private const int MaxRounds = 10;
+
+    /// <summary>
+    /// Runs the work on a thread of its own, whose stack goes away with it, and then collects what the work was about.
+    /// </summary>
+    internal static void Run(string name, Action<WeakReference> work)
+    {
+        ExceptionDispatchInfo error = null;
+        WeakReference target = new(null);
+        var worker = new Thread(() =>
+        {
+            try { work(target); }
+            catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
+        }, 64 << 20) { Name = name };
+        worker.Start();
+        worker.Join();
+        CollectUntilReleased(target);
+        error?.Throw();
+    }
 
     /// <summary>
     /// Overwrites the unused stack of the pool workers, the finalizer thread and the caller, and collects, until the

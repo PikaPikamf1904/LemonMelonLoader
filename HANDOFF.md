@@ -8,7 +8,7 @@ until the owner approves a push). See PROGRESS.md for the commit list.
 - Fresh clone + `tools/build.sh Release` builds: submodules, MonoMod, MelonLoader (net35/net8), NativeHost, Il2Cpp
   support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
   `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`, one
-  uninterrupted run on 2026-12-22; 121 .NET tests).
+  uninterrupted run on 2026-12-22; 126 .NET tests).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
   6.4 fixes). Run against NeonDrop in an emulator only (see "Sixth run").
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
@@ -35,10 +35,16 @@ until the owner approves a push). See PROGRESS.md for the commit list.
   APKs (one signing key), test mods, `run-tablet-tests.sh`, `export-logs.sh` and TABLET_TESTING.md. Build the fixtures with
   `GAME_REFS=<Il2CppAssemblies> Compat/fixtures/build.sh` first. Baseline b260b8c (playable according to the user), optimized c1dbfdd.
 - Review against b260b8c found and fixed mixed loader files after an APK switch, interrupted regeneration, a silent web service
-  and unreachable launch options (AUDIT_REPORT.md 23-26). Open: preferences lost without a quit (27), and `assembly-generation`
-  fails now and then because Mono keeps the Cpp2IL model (28); run it again before suspecting a change.
+  and unreachable launch options (AUDIT_REPORT.md 23-26). Open: preferences lost without a quit (27).
 - Lesson: one emulated core cannot boot Android while the host is busy. Android's watchdog then restarts the system, shared storage
   fails to mount, and everything appears to hang. Leave the host idle, and wipe the guest if it happened.
+
+## Optimization and reliability pass (after 92b1ad3)
+
+- AUDIT_REPORT.md 28 and 34-41, numbers in BENCHMARKS.md. Host only; nothing of it has run on Android.
+- The first launch after this update generates the assemblies again, even in an existing installation (37).
+- Fallback if the new smoke test fails: `NeonDrop-smoke-test-92b1ad3.zip`.
+- Checking a cross-reference scan: the library's unwind tables (`llvm-readelf --unwind`) give the true length of every method.
 
 ## BTD6 mod compatibility
 

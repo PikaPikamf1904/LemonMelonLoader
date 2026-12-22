@@ -240,7 +240,10 @@ namespace MelonLoader.InternalUtils
             {
                 var dataPath = Path.Combine(gameDataPath, "data.unity3d");
                 if (APKAssetManager.DoesAssetExist(dataPath))
-                    return GetVersionFromDataUnity3D(APKAssetManager.GetAssetStream(dataPath));
+                {
+                    using Stream stream = APKAssetManager.GetAssetStream(dataPath);
+                    return GetVersionFromDataUnity3D(stream);
+                }
             }
             catch (Exception ex)
             {

@@ -1,3 +1,127 @@
+diff --git a/Il2CppInterop.Common/XrefScans/XrefScanner.cs b/Il2CppInterop.Common/XrefScans/XrefScanner.cs
+index 5201e1a..9a67e81 100644
+--- a/Il2CppInterop.Common/XrefScans/XrefScanner.cs
++++ b/Il2CppInterop.Common/XrefScans/XrefScanner.cs
+@@ -55,6 +55,65 @@ public static class XrefScanner
+         return Disassembler.Disassemble((byte*)codeStart, lengthLimit, (ulong)codeStart, Disassembler.Options.IgnoreErrors);
+     }
+ 
++    /// <summary>
++    /// The branches, calls and returns in a piece of code, in order. Everything else is skipped by looking at a few bits
++    /// of the instruction word; decoding it as well takes many times longer.
++    /// </summary>
++    internal static IEnumerable<Arm64Instruction> BranchesForAddress(IntPtr codeStart, int lengthLimit)
++    {
++        if (codeStart == IntPtr.Zero) throw new NullReferenceException(nameof(codeStart));
++        for (var offset = 0; (offset = NextBranch(codeStart, offset, lengthLimit)) >= 0; offset += 4)
++            yield return DecodeOne(codeStart + offset);
++    }
++
++    private static unsafe int NextBranch(IntPtr codeStart, int offset, int lengthLimit)
++    {
++        // "Branches, exception generating and system instructions" have 101 in bits 28 to 26.
++        for (; offset + 4 <= lengthLimit; offset += 4)
++            if ((*(uint*)(codeStart + offset) & 0x1C000000) == 0x14000000)
++                return offset;
++        return -1;
++    }
++
++    private static unsafe Arm64Instruction DecodeOne(IntPtr address)
++    {
++        foreach (var instruction in Disassembler.Disassemble(new ReadOnlySpan<byte>((void*)address, 4), (ulong)address, Disassembler.Options.IgnoreErrors))
++            return instruction;
++        return default;
++    }
++
++    private const int LongestTrustedLength = 16 * 1024;
++
++    /// <summary>
++    /// The calls and jumps out of a method, given the distance to the next known method. Unlike <see cref="XrefScanImpl"/>
++    /// it does not stop at a return: that one tests Disarm's categories as if they were flags, and so takes MOVI and MRS
++    /// for one. Jumps inside the method and calls through a register are left out, because they name no other method.
++    /// </summary>
++    internal static IEnumerable<XrefInstance> XrefScanWholeMethod(IntPtr codeStart, int length)
++    {
++        long start = (long)codeStart, end = start + length, furthestJump = start;
++        foreach (var instruction in BranchesForAddress(codeStart, length))
++        {
++            var mnemonic = instruction.Mnemonic;
++            var address = (long)instruction.Address;
++            var isCall = XrefScanUtilFinder.HasGroup(mnemonic, "AArch64_GRP_CALL");
++            if ((isCall || XrefScanUtilFinder.HasGroup(mnemonic, "AArch64_GRP_JUMP")) && mnemonic is not (Arm64Mnemonic.BLR or Arm64Mnemonic.BR))
++            {
++                var target = (long)XrefScanUtilFinder.ExtractTargetAddress(instruction);
++                if (target != 0 && (target <= start || target >= end))
++                    yield return new XrefInstance(XrefType.Method, (nint)target, (nint)address);
++                else if (!isCall)
++                    furthestJump = Math.Max(furthestJump, target);
++            }
++
++            // Code of generic instances is not in the list of methods, and up to a megabyte of it can follow a method. Then
++            // the method ends where control leaves it and no earlier jump leads further.
++            if (length > LongestTrustedLength && address >= furthestJump &&
++                (mnemonic is Arm64Mnemonic.RET or Arm64Mnemonic.BR || (mnemonic == Arm64Mnemonic.B && instruction.MnemonicConditionCode == Arm64ConditionCode.NONE)))
++                yield break;
++        }
++    }
++
+     internal static IEnumerable<XrefInstance> XrefScanImpl(IEnumerable<Arm64Instruction> decoder, bool skipClassCheck = false)
+     {
+         foreach (Arm64Instruction instruction in decoder)
+diff --git a/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs b/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
+index 535734e..13ac3e3 100644
+--- a/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
++++ b/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
+@@ -6,7 +6,7 @@ public static class XrefScannerLowLevel
+ {
+     public static IEnumerable<IntPtr> JumpTargets(IntPtr codeStart, bool ignoreRetn = false, int instructions = 250)
+     {
+-        var decoder = XrefScanner.DecoderForAddress(codeStart, instructions * 4);
++        var decoder = XrefScanner.BranchesForAddress(codeStart, instructions * 4);
+ 
+         foreach (var instruction in decoder)
+         {
+diff --git a/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs b/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
+index f16a354..4fee0bf 100644
+--- a/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
++++ b/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
+@@ -61,11 +61,9 @@ public static class Pass16ScanMethodRefs
+                 var nextMethodStart = context.MethodStartAddresses.BinarySearch(address + 1);
+                 if (nextMethodStart < 0) nextMethodStart = ~nextMethodStart;
+                 var length = nextMethodStart >= context.MethodStartAddresses.Count
+-                    ? 1024 * 1024
++                    ? Math.Min(1024 * 1024, accessor.Capacity - address)
+                     : context.MethodStartAddresses[nextMethodStart] - address;
+-                foreach (var callTargetGlobal in XrefScanner.XrefScanImpl(
+-                             XrefScanner.DecoderForAddress(IntPtr.Add(gameAssemblyPtr, (int)address), (int)length),
+-                             true))
++                foreach (var callTargetGlobal in XrefScanner.XrefScanWholeMethod(IntPtr.Add(gameAssemblyPtr, (int)address), (int)length))
+                 {
+                     var callTarget = callTargetGlobal.RelativeToBase(gameAssemblyPtr + (nint)originalTypeMethod.FileOffset - (nint)originalTypeMethod.Rva);
+                     if (callTarget.Type == XrefType.Method)
+@@ -108,17 +106,13 @@ public static class Pass16ScanMethodRefs
+ 
+     private static unsafe bool FindByteSequence(nint basePtr, long length, string str)
+     {
+-        var bytes = (byte*)basePtr;
+         var sequence = Encoding.UTF8.GetBytes(str);
+-        for (var i = 0L; i < length; i++)
++        for (long i = 0, part; i < length; i += part)
+         {
+-            for (var j = 0; j < sequence.Length; j++)
+-                if (bytes[i + j] != sequence[j])
+-                    goto next;
+-
+-            return true;
+-
+-        next:;
++            part = Math.Min(length - i, 1 << 30);
++            var size = (int)Math.Min(length - i, part + sequence.Length - 1);
++            if (new ReadOnlySpan<byte>((byte*)basePtr + i, size).IndexOf(sequence) >= 0)
++                return true;
+         }
+ 
+         return false;
 diff --git a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs b/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs
 index bea2926..da87d72 100644
 --- a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs

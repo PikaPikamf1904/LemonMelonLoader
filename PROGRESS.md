@@ -116,6 +116,8 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 20. Mod-loading fixes and smoke test (local).
     - Native hooks work on Android; one broken mod, class or component no longer stops the others (AUDIT_REPORT.md 29-33).
     - `Runtime/tests/mod-loading`, `FixtureComponents`, `smoke-test.sh` with SMOKE_TEST.md.
+21. Optimization and reliability pass, host only: generation no longer leaves its models in memory (28, 34), complete and correctly addressed
+    cross-references (35, 36), asset reading, hashing and JNI fixes (38-40), regression tests for component registration (32).
 
 ## Open blockers
 

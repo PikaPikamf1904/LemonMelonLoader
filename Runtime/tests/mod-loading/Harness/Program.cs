@@ -1,6 +1,7 @@
 // Runs the loader's own mod scan, registration, patching and native hook code on the device runtime, without a game.
 // Usage: Harness <Output/Release/MelonLoader/net8> <base folder that contains Mods>
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
@@ -62,6 +63,42 @@ try
 }
 catch (TargetInvocationException e) { Check("component registration survives an unloadable assembly\n" + e.InnerException, false); }
 
+// A type whose registration fails is reported by name, and the types and assemblies after it are still registered.
+object support = typeof(DispatchProxy).GetMethods().Single(m => m.Name == "Create" && m.GetGenericArguments().Length == 2)
+    .MakeGenericMethod(T("InteropSupport").GetNestedType("Interface")!, typeof(FakeSupport)).Invoke(null, null)!;
+T("InteropSupport").GetField("SMInterface", Any)!.SetValue(null, support);
+foreach (string attribute in new[] { "RegisterTypeInIl2Cpp", "RegisterTypeInIl2CppWithInterfaces" })
+{
+    Assembly Components(string name, params string[] types)
+    {
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(attribute + name), AssemblyBuilderAccess.Run).DefineDynamicModule("m");
+        foreach (string t in types)
+        {
+            var type = module.DefineType(t, TypeAttributes.Public, null, [typeof(IFixture)]);
+            type.SetCustomAttribute(new CustomAttributeBuilder(T(attribute).GetConstructor(Type.EmptyTypes)!, []));
+            type.CreateType();
+        }
+        return module.Assembly;
+    }
+    FakeSupport.Registered.Clear();
+    try
+    {
+        // Queued until the game is ready, as at startup.
+        T(attribute).GetField("ready", Any)!.SetValue(null, false);
+        T(attribute).GetField("registrationQueue", Any)!.SetValue(null, new List<Assembly>());
+        T(attribute).GetMethod("RegisterAssembly", Any)!.Invoke(null, [Components("First", "BrokenComponent", "GoodComponent")]);
+        T(attribute).GetMethod("RegisterAssembly", Any)!.Invoke(null, [Components("Second", "OtherModComponent")]);
+        bool waited = FakeSupport.Registered.Count == 0;
+        Native.Text.Clear();
+        T(attribute).GetMethod("SetReady", Any)!.Invoke(null, null);
+        string found = string.Join(",", FakeSupport.Registered);
+        Check($"{attribute}: components wait for the game", waited);
+        Check($"{attribute}: the components after a broken one are registered (got: {found})", found == "GoodComponent,OtherModComponent");
+        Check($"{attribute}: the broken one is named with its reason", Native.Text.ToString() is var log && log.Contains("'BrokenComponent'") && log.Contains("no such base class"));
+    }
+    catch (TargetInvocationException e) { Check($"{attribute}: a broken component does not stop the others\n" + e.InnerException, false); }
+}
+
 var hookType = T("NativeUtils.NativeHook`1").MakeGenericType(typeof(Native.Callback));
 object Hook(long target) { var h = Activator.CreateInstance(hookType, (IntPtr)target, (IntPtr)0x2000)!; hookType.GetMethod("Attach")!.Invoke(h, null); return h; }
 var hook = Hook(0x1000);
@@ -83,4 +120,20 @@ static unsafe class Native
     [UnmanagedCallersOnly] public static void Log(IntPtr text) => Text.AppendLine(Marshal.PtrToStringUTF8(text));
     [UnmanagedCallersOnly] public static void Attach(IntPtr* target, IntPtr detour) { if (*target == 0xBAD) return; Attached++; *target = Trampoline; }
     [UnmanagedCallersOnly] public static void Detach(IntPtr* target, IntPtr detour) { if (*target == 0x1000) Detached++; }
+}
+
+public interface IFixture;
+
+/// <summary>Stands in for Il2CppInterop: cannot register BrokenComponent.</summary>
+public class FakeSupport : DispatchProxy
+{
+    public static readonly List<string> Registered = [];
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (!method!.Name.StartsWith("RegisterTypeInIl2CppDomain")) throw new NotSupportedException(method.Name);
+        string name = ((Type)args![0]!).Name;
+        if (name == "BrokenComponent") throw new TypeLoadException("no such base class");
+        Registered.Add(name);
+        return null;
+    }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generates the Il2Cpp interop assemblies for the authorized NeonDrop fixture on the host build of the device runtime,
-# with the generator DLLs that go into the APK. Covers metadata v39, output completeness and release of the Cpp2IL model.
+# with the generator DLLs that go into the APK. Covers metadata v39, output completeness, method addresses and release of both models.
 # It does not cover Android (asset access, storage, assembly resolution inside MelonLoader): see tools/device/.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"

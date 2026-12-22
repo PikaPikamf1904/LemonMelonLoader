@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Threading;
-using System.Runtime.ExceptionServices;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -77,20 +75,8 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             // On its own thread: Mono scans stacks conservatively, so leftovers of this work on Unity's stack would keep the
             // whole model (over 1 GB) alive while Il2CppInterop builds its own. The stack goes away with the thread.
             bool success = false;
-            ExceptionDispatchInfo error = null;
-            WeakReference model = new(null);
-            var worker = new Thread(() =>
-            {
-                try { success = RunCpp2IL(result, model); }
-                catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
-            }, 64 << 20) { Name = "ML-Cpp2IL" };
-            worker.Start();
-            worker.Join();
-            error?.Throw();
-
-            long before = GC.GetTotalMemory(false);
-            IdleStacks.CollectUntilReleased(model);
-            Core.Logger.Msg($"Released the Cpp2IL model: managed memory {before >> 20} MB -> {GC.GetTotalMemory(false) >> 20} MB");
+            IdleStacks.Run("ML-Cpp2IL", model => success = RunCpp2IL(result, model));
+            Core.Logger.Msg($"Released the Cpp2IL model: {GC.GetTotalMemory(false) >> 20} MB of managed memory left");
             return success;
         }
 

@@ -106,6 +106,20 @@ MelonLogger file writer, `StreamWriter` char buffer 1 (old) vs 4096 (new), AutoF
 With a 1-char buffer, every character went into a separate encoder chunk. Lines are still flushed one at a
 time, so the log file still reflects each line immediately.
 
+## Assembly generation (first launch only)
+
+NeonDrop's 65 MB `libil2cpp.so` on the host build of the device runtime (x64, Mono 10.0.16, 4 cores), two runs each, one at a time.
+Not Android numbers: a tablet is slower, and how much memory it keeps depends on its own stacks.
+
+| | 92b1ad3 | now |
+|---|---|---|
+| Memory in use after generation (RSS, after a collection) | 1297 / 1324 MB | 126 / 126 MB |
+| Interop step | 24.5 / 24.0 s | 21.6 / 19.8 s |
+| Whole generation | 35.1 / 35.0 s | 33.3 / 31.9 s, final collection included |
+| Peak memory | 1.55 / 1.65 GB | 1.53 / 1.55 GB (no clear change) |
+| Size of the generated folder | 57 MB | 51 MB |
+| Hashing `libil2cpp.so` once (.NET 8), managed allocations | 134 ms, 66 MB | 112 ms, 0.2 MB |
+
 ## Android: before/after not measured yet
 
 834a9cb and b18bd38 were to be compared in the emulator. That gave no usable numbers: Android kept restarting itself on the

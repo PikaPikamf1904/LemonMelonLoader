@@ -119,7 +119,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             MelonDebug.Msg($"Last GameAssembly Hash: {Config.Values.GameAssemblyHash}");
             MelonDebug.Msg($"Current GameAssembly Hash: {CurrentGameAssemblyHash = MelonUtils.ComputeSimpleSHA512Hash(GameAssemblyPath)}");
 
-            if (GenerationStamp.IsMissing(Config.Values.GameAssemblyHash, CurrentGameAssemblyHash, MelonEnvironment.Il2CppAssembliesDirectory))
+            // Files written by another build of the generator are not up to date either: it may have fixed what they contain.
+            string currentResult = $"{CurrentGameAssemblyHash}-{typeof(global::Cpp2IL.Core.Cpp2IlApi).Module.ModuleVersionId:N}-{typeof(global::LibCpp2IL.LibCpp2IlMain).Module.ModuleVersionId:N}-{typeof(global::Il2CppInterop.Generator.Il2CppInteropGenerator).Module.ModuleVersionId:N}-{typeof(global::Il2CppInterop.Common.XrefScans.XrefInstance).Module.ModuleVersionId:N}";
+            if (GenerationStamp.IsMissing(Config.Values.GameAssemblyHash, currentResult, MelonEnvironment.Il2CppAssembliesDirectory))
                 AssemblyGenerationNeeded = true;
 
             if (!AssemblyGenerationNeeded)
@@ -128,6 +130,11 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                 return 0;
             }
             Logger.Msg("Assembly Generation Needed!");
+
+            // The user may close the app while files are replaced. Without this the next launch would find the hash of the
+            // previous result, and take the folder that was being replaced for complete.
+            Config.Values.GameAssemblyHash = ""; // null might leave the old line in the file
+            Config.Save();
 
             if (!MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode)
             {
@@ -143,14 +150,13 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 
                     File.Delete(zip);
 
+                    // Otherwise the same file is downloaded again each time the stamp expires.
+                    Config.Values.GameAssemblyHash = currentResult;
+                    Config.Save();
+
                     return 0;
                 }
             }
-
-            // The user may close the app during the long generation. Without this the next launch would find the hash of the
-            // previous result, and take the folder that was being replaced for complete.
-            Config.Values.GameAssemblyHash = ""; // null might leave the old line in the file
-            Config.Save();
 
             cpp2il.Cleanup();
             il2cppinterop.Cleanup();
@@ -176,7 +182,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 
             Logger.Msg("Assembly Generation Successful!");
             deobfuscationRegex.Save();
-            Config.Values.GameAssemblyHash = CurrentGameAssemblyHash;
+            Config.Values.GameAssemblyHash = currentResult;
             Config.Save();
 
             return 0;

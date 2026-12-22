@@ -11,10 +11,10 @@ index ca67c48..6f52333 100644
      }
  
 diff --git a/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
-index 5c5bf7d..c2a5d90 100644
+index 5c5bf7d..8699927 100644
 --- a/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
 +++ b/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
-@@ -273,4 +273,50 @@ public class ApplicationAnalysisContext : ContextWithDataStorage
+@@ -273,4 +273,71 @@ public class ApplicationAnalysisContext : ContextWithDataStorage
      }
  
      public IEnumerable<TypeAnalysisContext> AllTypes => Assemblies.SelectMany(a => a.Types);
@@ -40,7 +40,8 @@ index 5c5bf7d..c2a5d90 100644
 +                    output.CustomAttributes.Clear();
 +                }
 +
-+                type.Methods.ForEach(m => m.ClearExtraData());
++                type.Methods.ForEach(m => { m.ClearExtraData(); m.ClearRawBytes(); });
++                type.RawIl2CppCustomAttributeData = default;
 +                type.Fields.ForEach(f => f.ClearExtraData());
 +                type.Properties.ForEach(p => p.ClearExtraData());
 +                type.Events.ForEach(e => e.ClearExtraData());
@@ -57,12 +58,32 @@ index 5c5bf7d..c2a5d90 100644
 +            assembly.ClearTypes();
 +        }
 +
++        foreach (var method in ConcreteGenericMethodsByRef.Values)
++            method.ClearRawBytes();
++
 +        Assemblies.Clear();
 +        AssembliesByName.Clear();
 +        AssembliesByImageDefinition.Clear();
 +        MethodsByAddress.Clear();
 +        ConcreteGenericMethodsByRef.Clear();
 +        ClearExtraData();
++
++        // The game library itself and all metadata tables.
++        ClearReferences(Binary);
++        ClearReferences(Metadata);
++        ClearReferences(this);
++    }
++
++    private static void ClearReferences(object target)
++    {
++        for (var type = target.GetType(); type != null && type != typeof(object); type = type.BaseType)
++        {
++            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
++            {
++                if (!field.FieldType.IsValueType)
++                    field.SetValue(target, null);
++            }
++        }
 +    }
  }
 diff --git a/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs
@@ -117,14 +138,21 @@ index 37e064d..ae028cb 100644
      /// Attempt to retrieve the data that was previously associated with the given key from this context.
      ///
 diff --git a/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs
-index 6422da0..fc7535e 100644
+index 6422da0..12f87a9 100644
 --- a/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs
 +++ b/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs
-@@ -279,7 +279,7 @@ public class MethodAnalysisContext : HasGenericParameters, IMethodInfoProvider
+@@ -279,7 +279,14 @@ public class MethodAnalysisContext : HasGenericParameters, IMethodInfoProvider
          rawMethodBody ??= InitRawBytes();
      }
  
 -    private Memory<byte> InitRawBytes()
++    // A slice keeps the whole game library in memory.
++    internal void ClearRawBytes()
++    {
++        rawMethodBody = null;
++        RawIl2CppCustomAttributeData = default;
++    }
++
 +    protected virtual Memory<byte> InitRawBytes()
      {
          //Some abstract methods (on interfaces, no less) apparently have a body? Unity doesn't support default interface methods so idk what's going on here.
@@ -140,6 +168,37 @@ index 08ae811..dfbdd55 100644
 +        MostRecentCorLib = null; // formats live in a static registry; this would keep the whole app model in memory
          return ret;
      }
+ 
+diff --git a/LibCpp2IL/Elf/ElfFile.cs b/LibCpp2IL/Elf/ElfFile.cs
+index 4ac3eda..6a66774 100644
+--- a/LibCpp2IL/Elf/ElfFile.cs
++++ b/LibCpp2IL/Elf/ElfFile.cs
+@@ -25,6 +25,7 @@ public sealed class ElfFile : Il2CppBinary
+     private readonly List<(ulong start, ulong end)> relocationBlocks = [];
+ 
+     private long _globalOffset;
++    private ulong _imageBase;
+ 
+     public ElfFile(MemoryStream input) : base(input)
+     {
+@@ -96,6 +97,8 @@ public sealed class ElfFile : Il2CppBinary
+ 
+         LibLogger.VerboseNewline($"\tELF global offset is 0x{_globalOffset:X}");
+ 
++        _imageBase = _elfProgramHeaderEntries!.Where(p => p.Type == ElfProgramEntryType.PT_LOAD).Select(p => p.VirtualAddress).DefaultIfEmpty(0UL).Min();
++
+         //Get dynamic section.
+         if (GetProgramHeaderOfType(ElfProgramEntryType.PT_DYNAMIC) is { } dynamicSegment)
+         {
+@@ -721,7 +724,8 @@ public sealed class ElfFile : Il2CppBinary
+ 
+     public override byte GetByteAtRawAddress(ulong addr) => _raw[addr];
+ 
+-    public override ulong GetRva(ulong pointer) => (ulong)((long)pointer - _globalOffset);
++    //Relative to where the library is loaded. Subtracting _globalOffset instead gives the offset in the file, which differs when the segments are aligned.
++    public override ulong GetRva(ulong pointer) => pointer - _imageBase;
+ 
+     public override byte[] GetRawBinaryContent() => _raw;
  
 diff --git a/LibCpp2IL/LibCpp2IlMain.cs b/LibCpp2IL/LibCpp2IlMain.cs
 index a9eb112..4b682f0 100644
