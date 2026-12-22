@@ -275,7 +275,7 @@ running the APK in an Android 9 (API 28) arm64 emulator with software CPU and GP
 | Screen timeout during generation stops the activity while Unity's thread is busy; the UI thread then blocks in `surfaceDestroyed` | App looks frozen | Screen kept on while the indicator shows |
 | Storage permission on Android 9/10 used the Android 11 screen and panicked | No start below API 30 | Legacy permission request |
 | Web lookups had no total limit | Up to 100 s of extra waiting per host | 10 s connect, 15 s total |
-| Runtime patch 0001 could lose a suspend signal when two collections followed each other closely: the handler of the first cleared the "sent by this runtime" flag of the second | Mono's GC waits forever, the app freezes. Found on the host: a hung generation run, and 4 of 4 runs of the stress test. Needs at least two CPUs, so the emulator does not show it; a tablet can | `Runtime/patches/0004`: signals are counted. 100,000 collections without a hang; `Runtime/tests/gc-suspend` |
+| Runtime patch 0001 could lose a suspend signal when two collections followed each other closely: the handler of the first cleared the "sent by this runtime" flag of the second | Mono's GC waits forever, the app freezes. Found on the host: a hung generation run, and 4 of 4 runs of the stress test. Much more likely with several CPU cores, so the one-CPU emulator did not show it; a tablet can | `Runtime/patches/0004`: signals are counted. 100,000 collections without a hang; `Runtime/tests/gc-suspend` |
 | Stray pointers on idle thread stacks, which Mono scans conservatively, kept the whole Cpp2IL model alive during the second phase | Peak 2831 to 2910 MB in the emulator (Android may kill the app) | Cpp2IL runs on its own thread, the model is taken apart, idle stacks are overwritten (`IdleStacks.cs`). Host: 1040 MB to 11-43 MB in 12 of 12 runs |
 | Generic method bodies were all copied up front | Generation slow and memory-heavy | `External/patches/Cpp2IL/0001`; output semantically identical (70 of 70 assemblies) |
 
@@ -350,10 +350,11 @@ Tested only against a fake adb (`tools/device/test-device-tools.sh`, 135 checks)
 
 `Runtime/patches/REVIEW-0001.md` is the review of Lemon's signal-multiplexing patch. `Runtime/tests/signal-model/`
 compiles verbatim extracts of the patched functions against stubs on host x86_64 (`make test`). It reproduces
-H2 (raw handler installed before the wrapper), H3 (6 allocations and no frees per reload), H4 (SIG_IGN previous handler
+H3 (6 allocations and no frees per reload), H4 (SIG_IGN previous handler
 crashes; one-arg handler is invoked through `sa_sigaction`), M3 (`g_assert` on a string literal is a no-op, giving a
 NULL dereference) and M6 (later external handler discarded on reload). H4 with SIG_DFL did not crash (the signal is
-dropped). **No runtime code was changed.** Fixes need a real-runtime test on a device first; the harness README
+dropped). H2 (raw handler installed before the wrapper) and M5 (lost suspend signal) are fixed by
+patch 0004. The other fixes need a real-runtime test on a device first; the harness README
 holds the test plan.
 
 ## 5. Pending on a physical device

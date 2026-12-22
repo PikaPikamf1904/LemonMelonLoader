@@ -1,6 +1,7 @@
 # Handoff
 
-Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged). See PROGRESS.md for the commit list.
+Branch: `claude/dazzling-goodall-vs68os` (pushed through f8b0b2f, PR #1 open, not merged; later commits are local
+until the owner approves a push). See PROGRESS.md for the commit list.
 
 ## State
 
@@ -8,7 +9,7 @@ Branch: `claude/dazzling-goodall-vs68os` (local commits; not pushed, not merged)
   support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
   `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`; 61 .NET tests).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
-  6.4 fixes). **Built only, not run against a game.**
+  6.4 fixes). Run against NeonDrop in an emulator only (see "Sixth run").
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
 ## First tablet run: framework resolution (fixed on the host, awaiting device confirmation)
@@ -27,8 +28,9 @@ limits). Startup now completes: PreStart, Start, support module, mod, first Upda
   GameActivity's static destructor aborts under CheckJNI and the process hangs. The folder is now searched, and a failed
   stage turns MelonLoader off for the launch instead of exiting; the game continues without mods.
 - **Second freeze, found on the host:** Mono's GC could deadlock because LemonLoader's signal-sharing patch lost a suspend
-  signal (`Runtime/patches/0004`, test `Runtime/tests/gc-suspend`). It needs real parallelism, which a tablet has and the
-  emulator does not. The .NET 8 bundle that the public installer ships has the same defect.
+  signal (`Runtime/patches/0004`, test `Runtime/tests/gc-suspend`). It is much more likely with several CPU
+  cores, which a tablet has and the emulator does not. The older .NET 8 bundle comes from the same patch and probably has
+  the same defect (not tested).
 - `Transform.SetAsLastSibling` and `Scene.buildIndex` are stripped from NeonDrop; the support module now tolerates that.
 - Startup indicator, watchdog and `startup-status.log` (`startup_monitor.rs`, `startup_status.rs`).
 - Generation is faster and peaks lower (`External/patches/Cpp2IL/0001`), with unchanged output.
