@@ -87,7 +87,7 @@ namespace MelonLoader.Performance.Tests
             string file = System.IO.Path.GetTempFileName();
             System.IO.File.WriteAllText(file, "\uFEFF# comment\r\n\r\n--melonloader.maxlogs=5\r\n --melonloader.agfalwayscheck \n");
             t.GetMethod("AddFile", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { file + ".missing" });
-            Assert.Equal(12, MelonLaunchOptions.CommandLineArgs.Length);
+            Assert.Equal(13, MelonLaunchOptions.CommandLineArgs.Length); // as given above
             t.GetMethod("AddFile", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { file });
             System.IO.File.Delete(file);
             t.GetMethod("Load", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);

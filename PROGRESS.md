@@ -111,6 +111,7 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - HTTPS certificates of downloads are verified (they were all accepted before).
     - Mod Helper port: 29 patch classes install only when a mod uses their hook; hotkeys cached; `AUDIT.md` with dead-code table.
     - FRAMEWORK_COMPARISON.md; emulator stages `structs`, `https`, `quit`, `soak`; `compare-apks.sh` and TABLET_TESTING.md.
+    - Review of the round: `asset_state.rs`, generation hash cleared first, 12 s web limit, `LaunchOptions.txt`; tablet test package.
 
 ## Open blockers
 
@@ -119,6 +120,6 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 - Tablet: NeonDrop gameplay is confirmed by the user, but there are no logs or measurements from it. The
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
 - Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
-- Device-run scripts are only tested against a fake adb.
+- Device-run scripts, `run-tablet-tests.sh` included, are only tested against a fake adb.
 - Preload project does not build on Linux (ResGen); not needed for Android.
 - Frame timing, heat and memory are unmeasured on hardware.

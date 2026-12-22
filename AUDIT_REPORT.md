@@ -58,6 +58,7 @@ Impact: H/M/L. Complexity of the fix: H/M/L. Confidence that the finding is corr
 | 25 | Closing the app while assemblies were being *re*generated left the old hash in place; the next launch took the emptied folder for complete. | H | L | H (code) | **Fixed**: the hash is cleared first; an empty folder also counts as missing |
 | 26 | A web service that accepts the connection but never answers held Unity's thread for 100 s. | M | L | H (HttpClient default) | **Fixed**: 12 s per host |
 | 27 | Preferences are saved on quit. Android can end an app in the background without that, so changes a mod did not save itself are lost. | L-M | M | M | Open: needs `OnApplicationPause` in the support module and a device to test it |
+| 28 | After generating assemblies, about 160 MB of the Cpp2IL model sometimes stays in memory until the app closes (10 of 87 diagnostic runs on the host; first launch only). No static field leads to it, and it survives the end of all pool workers, so Mono's conservative collector is probably taking a stray value for a reference. | L-M | M | M | Open. Raising the pool minimum and emptying the readers did not help. `assembly-generation` fails when it happens; the check was left strict |
 
 ## Native-to-managed costs (per frame, IL2CPP)
 

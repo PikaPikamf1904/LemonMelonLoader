@@ -13,6 +13,7 @@ Same game, .NET 10.0.16 runtime, native libraries of the game, permissions and s
 ## Needed
 
 - arm64 Android device (minimum Android 9 tested, in an emulator only), 2 GB free storage, more than 50 % charge.
+- Internet on the device for the first launch (Unity support files).
 - Computer with Git Bash (part of Git for Windows), Linux or macOS, and a USB cable.
 - Google's free "SDK Platform-Tools": unpack it here, so that `platform-tools/adb` (or `adb.exe`) lies next to this file.
 

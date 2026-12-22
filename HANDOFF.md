@@ -22,7 +22,13 @@ until the owner approves a push). See PROGRESS.md for the commit list.
 - HTTPS: the generator's downloads accepted **any** certificate. Now they are checked against Android's roots (`AndroidTrust`).
 - Before/after on a tablet: TABLET_TESTING.md. What has been measured where: BENCHMARKS.md.
 - **None of this round's loader changes has run on Android.** The emulator stopped booting (DEVICE_TESTING.md). First thing to do
-  on a tablet or a faster emulator: the clean install of b18bd38, then stages `structs`, `https`, `quit`, `compat`, `soak`.
+  on a tablet: the package below. The emulator is closed by the owner's decision; do not spend more time on it.
+- **Tablet package:** `tools/device/make-tablet-package.sh BASELINE.apk OPTIMIZED.apk PACKAGE_DIR NAME` builds a private zip with both
+  APKs (one signing key), test mods, `run-tablet-tests.sh`, `export-logs.sh` and TABLET_TESTING.md. Build the fixtures with
+  `GAME_REFS=<Il2CppAssemblies> Compat/fixtures/build.sh` first. Baseline b260b8c (playable according to the user), optimized c1dbfdd.
+- Review against b260b8c found and fixed mixed loader files after an APK switch, interrupted regeneration, a silent web service
+  and unreachable launch options (AUDIT_REPORT.md 23-26). Open: preferences lost without a quit (27), and `assembly-generation`
+  fails now and then because Mono keeps the Cpp2IL model (28); run it again before suspecting a change.
 - Lesson: one emulated core cannot boot Android while the host is busy. Android's watchdog then restarts the system, shared storage
   fails to mount, and everything appears to hang. Leave the host idle, and wipe the guest if it happened.
 
