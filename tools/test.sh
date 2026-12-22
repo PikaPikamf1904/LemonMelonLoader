@@ -18,6 +18,7 @@ tools/device/test-emulator-loop.sh
 tools/device/test-emulator-scenario.sh
 tools/perf/test-compare-sessions.sh
 tools/perf/test-emulator-metrics.sh
+tools/perf/test-compare-apks.sh
 tools/mod-compat/test.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
