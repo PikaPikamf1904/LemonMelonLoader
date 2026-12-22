@@ -45,4 +45,6 @@ version; HANDOFF.md has current state and next steps.
 | BTD6 mods: what is proven, matrix, test plan | BTD6_ANDROID.md, `Compat/` |
 | Will a mod work on Android? | `tools/mod-compat/run.sh --refs <Il2CppAssemblies> MOD.dll...` |
 | Findings and ranking | AUDIT_REPORT.md |
+| Other frameworks: what was adopted or rejected | FRAMEWORK_COMPARISON.md |
+| Mod Helper findings, ranked | `Compat/BTD-Mod-Helper/AUDIT.md` (GPL-3.0 folder) |
 | Numbers | BENCHMARKS.md, `Performance/Benchmarks/results/host-results.md` |

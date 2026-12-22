@@ -33,6 +33,11 @@ evidence is the user's report that NeonDrop is playable on a tablet. BTD6 and it
   `--melonloader.legacyframecallbacks`.
 - Launch options that take a value now actually parse (`--melonloader.maxlogs 5`, `--melonloader.agfregex=...`, ...).
   Previously they were silently ignored and appeared in `ExternalArguments`.
+- The assembly generator is no longer loaded on every launch. A stamp (`Dependencies/Il2CppAssemblyGenerator/UpToDate.txt`)
+  records the game library, generator, loader, Unity version and generated files. If any differs, or after 7 days (1 day if
+  the web service did not answer), the generator checks as before. `--melonloader.agfalwayscheck` checks on every launch.
+- On ARM64, Harmony hooks on game methods with structs that hold references now see correct values. `Il2CppInterop`'s
+  `INativeClassStruct` has a new member, `HasReferences`; a mod that implements that interface itself must add it.
 
 
 ## .NET runtime folder requirements (hostfxr)

@@ -15,6 +15,9 @@ are applied on top of those commits by `tools/apply-submodule-patches.sh` (run b
 ANDROID_VALIDATION.md "Fourth tablet run". `External/patches/Cpp2IL/0001-lazy-generic-method-bodies-and-full-reset.patch`
 reads concrete generic method bodies on first use (building the model on host Mono: 18.5 s to 1.5 s for NeonDrop) and makes
 `ResetInternalState` release the model; the generated assemblies are semantically identical (all 70 compared).
+`External/patches/Il2CppInterop/0001-arm64-structs-and-gc-safety.patch` gives hooks and injected classes the ARM64 calling
+convention for structs with references, and keeps objects that only an injected class or managed array write refers to alive
+(FRAMEWORK_COMPARISON.md). One patch, because both changes touch `ClassInjector.cs` and patches are checked one by one.
 
 Previously buildable set, kept for reference: Il2CppInterop `631db44` + Cpp2IL `3eb40ca` + AsmResolver beta.2 (no v39, no Unity 6.4 fix).
 
