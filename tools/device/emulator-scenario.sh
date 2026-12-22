@@ -5,19 +5,21 @@
 #   resume     home button, then back: same process, mod still logging
 #   relaunch   restart with cached assemblies: first Update again, no generation
 #   compat     restart with LemonDiagnostics and the fixture mods (Compat/fixtures/build.sh): what desktop mods need works
-#   all        all but compat
+#   structs    restart with FixtureStructs.dll: hooks and injected classes with IL2CPP structs work (ARM64 rules)
+#   soak       play for --minutes (default 10) with touches and home/back: no crash, no restart, no memory growth
+#   all        clean, play, resume, relaunch
 #
 # Usage: ADB=$(tools/device/emulator-setup.sh adb) tools/device/emulator-scenario.sh STAGE --apk FILE --mods DIR --out DIR
 #   --mods: folder with PerformanceMonitorMod.dll, MelonLoader.Performance.dll and, for compat, LemonDiagnostics.dll (the
-#           package's Examples/); compat also needs --fixtures .build/fixtures-bin/mods
+#           package's Examples/); compat and structs also need --fixtures .build/fixtures-bin/mods
 # "clean" takes 30-45 minutes in software emulation. Screenshots (*.png) and logs go to --out; look at the screenshots,
 # the script cannot judge a picture. Refuses anything but an emulator. Exit: 0 passed, 1 failed, 2 usage.
 set -uo pipefail
 STAGE="${1:-}"; [ $# -gt 0 ] && shift
-APK=""; MODS=""; OUT=""; FIXTURES=""; PKG=com.mycompany.neondrop
-while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; --fixtures) FIXTURES="$2" ;; *) break ;; esac; shift 2; done
-case "$STAGE" in clean|play|resume|relaunch|compat|all) ;; *) STAGE="" ;; esac
-[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,16p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+APK=""; MODS=""; OUT=""; FIXTURES=""; MINUTES=10; PKG=com.mycompany.neondrop
+while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; --fixtures) FIXTURES="$2" ;; --minutes) MINUTES="$2" ;; *) break ;; esac; shift 2; done
+case "$STAGE" in clean|play|resume|relaunch|compat|structs|soak|all) ;; *) STAGE="" ;; esac
+[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,18p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 ADB_BIN="${ADB:-adb}"; WAIT="${SCENARIO_SLEEP:-sleep}"
 DATA="/sdcard/MelonLoader/$PKG"; LOGS="$DATA/MelonLoader"; ACTIVITY="$PKG/com.unity3d.player.UnityPlayerGameActivity"
 sh_() { "$ADB_BIN" shell "$@" 2>/dev/null | tr -d '\r'; }
@@ -128,6 +130,45 @@ WANT
   [ -z "${p:-}" ] || die "compatibility checks missing"
   if grep -E 'probe .* FAIL' <<<"$text"; then die "a diagnostic probe failed"; fi
   no_crash
+}
+
+stage_structs() {
+  local f=FixtureStructs.dll t=0 text n
+  [ -f "$FIXTURES/$f" ] || { echo "ERROR: structs needs --fixtures with $f (GAME_REFS=... Compat/fixtures/build.sh)" >&2; exit 2; }
+  sh_ "am force-stop $PKG" >/dev/null; telemetry_on
+  "$ADB_BIN" push "$FIXTURES/$f" "$DATA/Mods/" >/dev/null || die "push mod"
+  launch
+  until text="$(sh_ "grep -h 'struct probe' $LOGS/Latest.log")"; grep -q 'hook-cost \(OK\|FAIL\)' <<<"$text"; do
+    [ -n "$(app_pid)" ] || { echo "$text"; sh_ "rm -f $DATA/Mods/$f"; die "the app died in: $(tail -1 <<<"$text")"; }
+    [ $t -lt 1200 ] || { sh_ "rm -f $DATA/Mods/$f"; die "the struct probes did not finish"; }
+    "$WAIT" 10; t=$((t + 10))
+  done
+  sh_ "rm -f $DATA/Mods/$f" >/dev/null
+  grep -v starting <<<"$text"
+  n="$(grep -c ' OK' <<<"$text")"
+  ! grep -q ' FAIL' <<<"$text" && [ "$n" -ge 8 ] || die "$n struct probes passed, 8 expected"
+  wait_update 600; no_crash; ok "$n struct probes"
+}
+
+rss_kb() { sh_ "grep VmRSS /proc/$1/status" | tr -dc 0-9; }
+
+stage_soak() {
+  local p w h i=0 first="" kb; p="$(app_pid)"; [ -n "$p" ] || die "the app is not running"
+  IFS=x read -r w h < <(sh_ "wm size" | sed -n 's/.*: *//p' | tail -1)
+  : > "$OUT/soak-memory.txt"
+  while [ $i -lt "$MINUTES" ]; do
+    i=$((i + 1))
+    # The center holds PLAY in the menu, so a finished round starts again.
+    sh_ "input swipe $((w / 2)) $((h / 2)) $((w / 2)) $((h / 2)) 1000; for x in 3 7 5; do input swipe \$((x * $w / 10)) $((h * 3 / 4)) \$((x * $w / 10)) $((h * 3 / 4)) 500; done" >/dev/null
+    [ $((i % 5)) != 0 ] || sh_ "input keyevent 3; sleep 5; am start -n $ACTIVITY" >/dev/null
+    "$WAIT" 45
+    [ "$(app_pid)" = "$p" ] || die "the app died after $i minutes"
+    kb="$(rss_kb "$p")"; echo "$i $kb" >> "$OUT/soak-memory.txt"
+    [ $i -ne 2 ] || first="$kb" # the first minute still loads game content
+    wait_telemetry "minute $i: $((${kb:-0} / 1024)) MB"
+  done
+  no_crash; shot soak
+  [ -z "$first" ] || [ "$kb" -le $((first + 102400)) ] || die "memory grew from $((first / 1024)) to $((kb / 1024)) MB"
 }
 
 [ "$("$ADB_BIN" get-state 2>/dev/null | tr -d '\r')" = device ] || { echo "ERROR: no device" >&2; exit 2; }

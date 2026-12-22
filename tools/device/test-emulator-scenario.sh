@@ -21,16 +21,19 @@ case "$1" in
     *"first Update reached"*|*"Support Module Loaded"*|*"1 Mod loaded"*) echo yes ;;
     *"Writing assemblies"*) [ -n "${REGEN:-}" ] && echo yes ;;
     *"grep -h 'diag frames'"*) echo yes ;;
+    *"grep -h 'struct probe'"*) for p in small-return small-parameters large-parameter large-return large-return-replaced injected-class injected-fields hook-cost; do
+      echo "struct probe $p starting"; [ "$p" = "${BADSTRUCT:-}" ] && echo "struct probe $p FAIL x" || echo "struct probe $p OK"; done ;;
+    *VmRSS*) echo "VmRSS: $((400000 + ${GROW:-0} * $(n rss))) kB" ;;
     "cat "*Latest.log) sed -n "/^stage_compat/,/^WANT/{s/^[^|]*|//;/\(Game\|diag\|fixture\|by Ninja\)/p}" "$RUN_SCRIPT" | grep -v "${LACKS:-nothing-lacks}"; echo "${EXTRA:-}" ;;
     *"pm install"*) echo Success ;;
   esac ;;
 esac
 true
 FAKE
-chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
+chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/FixtureStructs.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
 run() { # stage; environment selects the fault
   rm -rf "$T/st"; mkdir "$T/st"
-  RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" >"$T/txt" 2>&1
+  RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" --minutes 3 >"$T/txt" 2>&1
 }
 expect() { local want="$1" name="$2" text="$3" rc="$4"; [ "$rc" = "$want" ] && grep -q "$text" "$T/txt" && ok "$name" || bad "$name rc=$rc: $(cat "$T/txt")"; }
 run all; expect 0 "all stages pass" "PASS" $?
@@ -45,5 +48,10 @@ REGEN=1 run relaunch; expect 1 "generation on relaunch" "generated again" $?
 run compat; expect 0 "compat passes" "PASS: compat" $?
 LACKS="value 42" run compat; expect 1 "a missing compat line fails" "MISSING: fixture dependent value 42" $?
 EXTRA="diag probe overlay FAIL x" run compat; expect 1 "a failed probe fails" "diagnostic probe failed" $?
+run structs; expect 0 "struct probes pass" "PASS: structs" $?
+BADSTRUCT=large-return run structs; expect 1 "a failed struct probe fails" "7 struct probes passed" $?
+run soak; expect 0 "soak passes" "PASS: soak" $?
+GROW=120000 run soak; expect 1 "growing memory fails" "memory grew" $?
+NOMOD=1 run soak; expect 1 "soak: mod callbacks stopped" "OnUpdate stopped" $?
 run bogus; expect 2 "unknown stage" "Usage" $?
 echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]
