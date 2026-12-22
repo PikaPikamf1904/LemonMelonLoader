@@ -118,6 +118,40 @@ public static class APKAssetManager
         return exists;
     }
 
+    /// <summary>The app's own versionName (Unity's bundleVersion), or null.</summary>
+    internal static string GetPackageVersionName()
+    {
+        try
+        {
+            using JObject activity = GetCurrentActivity();
+            JClass activityClass = JNI.GetObjectClass(activity);
+            using JString packageName = JNI.CallObjectMethod<JString>(activity, JNI.GetMethodID(activityClass, "getPackageName", "()Ljava/lang/String;"));
+            using JObject manager = JNI.CallObjectMethod<JObject>(activity, JNI.GetMethodID(activityClass, "getPackageManager", "()Landroid/content/pm/PackageManager;"));
+            using JObject info = JNI.CallObjectMethod<JObject>(manager,
+                JNI.GetMethodID(JNI.GetObjectClass(manager), "getPackageInfo", "(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;"),
+                new JValue(packageName), new JValue(0));
+            using JString version = JNI.GetObjectField<JString>(info, JNI.GetFieldID(JNI.GetObjectClass(info), "versionName", "Ljava/lang/String;"));
+            return version != null && version.Valid() ? version.GetString() : null;
+        }
+        catch (Exception ex)
+        {
+            if (MelonDebug.IsEnabled())
+                MelonLogger.Error(ex);
+            return null;
+        }
+        finally
+        {
+            HandleException();
+        }
+    }
+
+    private static JObject GetCurrentActivity()
+    {
+        JClass unityClass = JNI.FindClass("com/unity3d/player/UnityPlayer");
+        JFieldID activityFieldId = JNI.GetStaticFieldID(unityClass, "currentActivity", "Landroid/app/Activity;");
+        return JNI.GetStaticObjectField<JObject>(unityClass, activityFieldId);
+    }
+
     private static void HandleException()
     {
         if (JNI.ExceptionCheck())
@@ -129,9 +163,7 @@ public static class APKAssetManager
         if (assetManager?.Valid() ?? false)
             return;
 
-        JClass unityClass = JNI.FindClass("com/unity3d/player/UnityPlayer");
-        JFieldID activityFieldId = JNI.GetStaticFieldID(unityClass, "currentActivity", "Landroid/app/Activity;");
-        JObject currentActivityObj = JNI.GetStaticObjectField<JObject>(unityClass, activityFieldId);
+        JObject currentActivityObj = GetCurrentActivity();
         JObject assetManagerObj = JNI.CallObjectMethod<JObject>(currentActivityObj, JNI.GetMethodID(JNI.GetObjectClass(currentActivityObj), "getAssets", "()Landroid/content/res/AssetManager;"));
 
         HandleException();
