@@ -388,6 +388,15 @@ else
   fail "editing SHA256SUMS fails verify (no package)"
 fi
 
+# A loader library next to the example mods is refused
+ROOT3="$(make_fixture)"
+echo "fake harmony" | tee "$ROOT3/Output/Release/Examples/0Harmony.dll" > "$ROOT3/Output/Release/MelonLoader/net8/0Harmony.dll"
+if lout="$(bash "$ROOT3/tools/package.sh" --out "$ROOT3/out" 2>&1)" || ! grep -q "loader library 0Harmony.dll" <<< "$lout"; then
+  fail "a loader library in Examples is refused (out=$lout)"
+else
+  pass "a loader library in Examples is refused"
+fi
+
 # Missing input fails package.sh with a message
 ROOT2="$(make_fixture)"
 rm -rf "$ROOT2/Output/Release/Examples"

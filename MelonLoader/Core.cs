@@ -220,7 +220,11 @@ namespace MelonLoader
             MelonLogger.MsgDirect("------------------------------");
             var typeString = MelonUtils.IsGameIl2Cpp() ? "Il2cpp" : MelonUtils.IsOldMono() ? "Mono" : "MonoBleedingEdge";
             MelonLogger.MsgDirect($"Game Type: {typeString}");
+#if NET6_0_OR_GREATER
+            var archString = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString();
+#else
             var archString = MelonUtils.IsGame32Bit() ? "x86" : "x64";
+#endif
             MelonLogger.MsgDirect($"Game Arch: {archString}");
             MelonLogger.MsgDirect("------------------------------");
             MelonLogger.MsgDirect("Command-Line: ");

@@ -7,6 +7,8 @@
 		<OutputPath>$(SolutionDir)Output\$(Configuration)\Examples\</OutputPath>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<DebugType>embedded</DebugType>
+		<!-- Otherwise Harmony and Il2CppInterop land next to the mod, and copying the folder into Mods/ would add second copies. -->
+		<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
 	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\MelonLoader.Performance\MelonLoader.Performance.csproj" />

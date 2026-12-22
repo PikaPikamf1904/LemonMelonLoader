@@ -176,6 +176,12 @@ fi
 cp -a "$ROOT/Output/Android/dotnet" "$PKG/dotnet"
 cp -a "$ROOT/Output/Release/MelonLoader" "$PKG/MelonLoader"
 cp -a "$ROOT/Output/Release/Examples" "$PKG/Examples"
+# A second copy of a loader library in Mods/ could be loaded instead of the loader's own.
+for f in "$PKG"/Examples/*.dll; do
+  if [ -e "$PKG/MelonLoader/net8/$(basename "$f")" ]; then
+    echo "ERROR: Examples contains the loader library $(basename "$f")" >&2; rm -rf "$PKG"; exit 1
+  fi
+done
 mkdir -p "$PKG/BaseLibs/openssl"
 cp -a "$ROOT"/BaseLibs/openssl/*.so "$PKG/BaseLibs/openssl/"
 if [ -d "$ROOT/tools/device" ]; then
