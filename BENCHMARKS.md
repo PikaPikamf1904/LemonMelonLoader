@@ -106,6 +106,14 @@ MelonLogger file writer, `StreamWriter` char buffer 1 (old) vs 4096 (new), AutoF
 With a 1-char buffer, every character went into a separate encoder chunk. Lines are still flushed one at a
 time, so the log file still reflects each line immediately.
 
+## Android: before/after not measured yet
+
+834a9cb and b18bd38 were to be compared in the emulator. That gave no usable numbers: Android kept restarting itself on the
+single emulated core (DEVICE_TESTING.md, "Emulator without KVM"), so b18bd38 never got to run. One older observation, a single
+cached launch of b260b8c in the emulator, is a guide to where time goes, not a benchmark: 126 s to the first frame, 17 s of
+it waiting for the generator's web service, which a launch now skips when its assemblies are already checked. The comparison
+is prepared for a tablet: TABLET_BENCHMARK.md.
+
 ## Not measured
 
 - Anything on an Android device: frame time, thermals, battery, GC on Mono/Android, or Unity frame pacing.

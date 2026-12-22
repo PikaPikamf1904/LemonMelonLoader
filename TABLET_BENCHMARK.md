@@ -1,7 +1,7 @@
 # Benchmark on a physical tablet
 
 Emulator timings say nothing about a tablet. This procedure measures two builds of the NeonDrop test app on the tablet
-itself. **It has not been run on a tablet yet**; the script is tested with a fake adb, and its emulator status is in BENCHMARKS.md.
+itself. **It has not been run on a tablet yet**; the script is tested with a fake adb only.
 
 | File | Build | SHA-256 |
 |---|---|---|
@@ -9,6 +9,9 @@ itself. **It has not been run on a tablet yet**; the script is tested with a fak
 | `NeonDrop-after-b18bd38.apk` | current loader | `873bf47e9f72baf26ce35157c0f8be04ec21b2d6de2e1886413debc579068991` |
 
 Same game, same .NET runtime, same signature; only the loader differs. Both are private test builds: do not publish them.
+
+**The "after" build has not run on Android yet** (state of 2026-12-22): it passed the tests on the development computer and
+the static APK checks only. If it fails to start, that is a result too: send the logs listed in DEVICE_TESTING.md, step 6.
 
 ## Part 1: launch time, memory and CPU (computer with adb, about 20 minutes)
 

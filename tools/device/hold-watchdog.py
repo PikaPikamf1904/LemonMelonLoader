@@ -50,6 +50,8 @@ def hold(pid):
 if __name__ == "__main__":
     if "1" not in run("wait-for-device", "shell", "getprop ro.kernel.qemu; getprop ro.boot.qemu").split():
         sys.exit("ERROR: not an emulator; refusing")
+    # Now, not later: switching to root restarts the guest's adb and would drop the debugger.
+    run("root"); time.sleep(3); run("wait-for-device")
     failures = 0
     while failures < 20:
         pid = (run("shell", "pidof system_server").split() or [""])[0]  # a forked child can be listed after it
