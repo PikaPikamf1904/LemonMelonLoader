@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- GameAssemblies: the test game's generated MelonLoader/Il2CppAssemblies. Nothing from it is copied. -->
+  <PropertyGroup>
+    <AssemblyName>FixtureStructs</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Il2Cppmscorlib;UnityEngine.UI;UnityEngine.CoreModule;UnityEngine.UIModule">
+      <HintPath>$(GameAssemblies)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Runtime" HintPath="../../../Output/Release/MelonLoader/net8/Il2CppInterop.Runtime.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="Collect" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(OutputPath)../mods" />
+  </Target>
+</Project>

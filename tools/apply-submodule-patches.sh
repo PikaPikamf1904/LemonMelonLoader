@@ -7,6 +7,9 @@
 #   HarmonyX 0001  RuntimeLocalBuilder backport
 #   Cpp2IL   0001  concrete generic method bodies are read on first use (not needed for dummy DLLs; most of the model
 #                  build time) and ResetInternalState really releases the model
+#   Il2CppInterop 0001  hooks and injected classes pass structs that hold references the AArch64 way; injected classes
+#                  tell the collector about their references and align them; array and injected-field writes use the
+#                  write barrier of the incremental collector
 # Usage: tools/apply-submodule-patches.sh [--check]   (--check: report state, change nothing; exit 1 if not applied)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
