@@ -44,7 +44,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             SocketsHttpHandler handler = new()
             {
                 ConnectTimeout = TimeSpan.FromSeconds(10),
-                SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true }
+                SslOptions = { RemoteCertificateValidationCallback = AndroidTrust.Validate }
             };
             webClient = new(handler);
             webClient.DefaultRequestHeaders.Add("User-Agent", $"{BuildInfo.Name} v{BuildInfo.Version}");
