@@ -49,6 +49,17 @@ namespace MelonLoader.Performance.Tests
             => Assert.False(Check(_leaf, SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateChainErrors));
         [Fact] public void RefusesWithoutRoots()
             => Assert.False(AndroidTrust.Validate(_leaf, null, SslPolicyErrors.RemoteCertificateChainErrors, new X509Certificate2Collection()));
+
+        [Theory]
+        [MemberData(nameof(ProbeCases))]
+        public void HttpsConnections(string name) => Assert.Null(FixtureHttps.HttpsProbe.Run(name, AndroidTrust.Validate));
+        public static System.Collections.Generic.IEnumerable<object[]> ProbeCases()
+            => System.Linq.Enumerable.Select(FixtureHttps.HttpsProbe.Cases, name => new object[] { name });
+
+        // The probe itself must be able to fail: the old "accept everything" has to be caught.
+        [Fact] public void ProbeNoticesAcceptingEverything()
+            => Assert.All(FixtureHttps.HttpsProbe.Cases, name => Assert.Equal(name == "trusted", FixtureHttps.HttpsProbe.Run(name, (_, _, _, _) => true) == null));
+
         [Fact] public void KeepsThePlatformsApproval() => Assert.True(AndroidTrust.Validate(_stranger, null, SslPolicyErrors.None, null));
     }
 }

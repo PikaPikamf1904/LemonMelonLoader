@@ -16,6 +16,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\MelonLoader.Performance\MelonLoader.Performance.csproj" />
+		<Compile Include="..\..\Compat\fixtures\Https\HttpsProbe.cs" Link="HttpsProbe.cs" />
 		<ProjectReference Include="..\..\MelonLoader\MelonLoader.csproj" SetTargetFramework="TargetFramework=net8" />
 	</ItemGroup>
 </Project>

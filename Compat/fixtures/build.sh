@@ -7,6 +7,7 @@ rm -rf ../../.build/fixtures-bin
 dotnet build Helper -c Release -v q
 dotnet build Dependent -c Release -v q
 dotnet build Dependent -c Release -v q -p:OtherGame=true
+dotnet build Https -c Release -v q
 if [ -n "${GAME_REFS:-}" ]; then dotnet build NativeStructs -c Release -v q "-p:GameAssemblies=$GAME_REFS"
 else echo "FixtureStructs.dll SKIPPED: GAME_REFS is not set"; fi
 ls -l ../../.build/fixtures-bin/mods
