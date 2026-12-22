@@ -15,4 +15,9 @@
      test fixture and is not redistributed in this repository or in the package.
    - MelonLoaderInstaller (https://github.com/LemonLoader/MelonLoaderInstaller, GPL-3.0) is cloned at a pinned commit by
      tools/apk/build-test-apk.sh to patch the test APK. It is used as a separate tool; its code is not included here.
+   - BTD Mod Helper (https://github.com/gurrenm3/BTD-Mod-Helper, GPL-3.0, by gurrenm3, doombubbles and contributors) is
+     cloned at a pinned commit by Compat/BTD-Mod-Helper/build.sh. This repository holds only a patch for it, which is
+     GPL-3.0 as well (Compat/BTD-Mod-Helper/LICENSE), and no other part of the repository uses it. Its build adds
+     NLayer (https://github.com/naudio/NLayer, MIT).
+   - Newtonsoft.Json (MIT) is part of the managed loader output, because many mods reference it.
    - Android apksig (Apache-2.0) is downloaded from Google's Maven by tools/apk/verify-apk.sh for verification only.

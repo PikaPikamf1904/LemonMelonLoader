@@ -97,12 +97,21 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - New test `Runtime/tests/assembly-generation` (host Mono, NeonDrop).
     - `emulator-loop.sh` requires the first Update; an app hanging on a black screen no longer passes.
 
+18. BTD6 mod compatibility (BTD6_ANDROID.md). Nothing has run in BTD6: no legitimate Android build is available here.
+    - Game name, developer and version are known on Unity versions newer than the class database (they were UNKNOWN, which
+      switched off `MelonGame` checks); the libraries that many mods reference are shipped.
+    - `LemonDiagnostics` mod, fixture mods shaped like Mod Helper and a dependent mod, emulator stage `compat`.
+    - `tools/mod-compat`: static check of mods against the Android runtime and a game's generated assemblies.
+    - `Compat/BTD-Mod-Helper`: GPL-3.0 patch for Mod Helper 3.6.15; it and 12 public mods compile against desktop references.
+    - Performance monitor: session recording, CPU/memory, optional rendering settings; `tools/perf` compares recordings.
+
 ## Open blockers
 
-- On the tablet, everything after managed Initialize is unconfirmed (it works in the emulator), and the
+- BTD6: needs an authorized build and test profile from the user. Everything about the game itself is an assumption.
+
+- Tablet: NeonDrop gameplay is confirmed by the user, but there are no logs or measurements from it. The
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
 - Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
 - Device-run scripts are only tested against a fake adb.
-- NeonDrop runs patched in a software-emulated Android 9 guest only; the tablet run of this build is pending.
 - Preload project does not build on Linux (ResGen); not needed for Android.
-- No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.
+- Frame timing, heat and memory are unmeasured on hardware.

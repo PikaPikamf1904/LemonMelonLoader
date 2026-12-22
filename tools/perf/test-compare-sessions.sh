@@ -25,4 +25,24 @@ grep -q "One recording per side" "$T/out" && ok "warns about a single recording"
 run --before "$T/a1.csv" --after "$T/short.csv"; [ $? = 2 ] && grep -q "at least 6" "$T/out" && ok "short recording refused" || bad "short"
 run --before "$T/a1.csv" --after "$T/lost.csv"; [ $? = 2 ] && grep -q "lost" "$T/out" && ok "recording with lost frames refused" || bad "lost"
 run --before "$C" --after "$T/a1.csv"; [ $? = 2 ] && ok "other files refused" || bad "other"
+
+# ab-emulator.sh with a fake adb: "b" launches are faster when, and only when, the setting is in the preferences file.
+cat > "$T/adb" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE/calls"
+case "$*" in
+  *ro.kernel.qemu*) echo "${QEMU:-1}" ;;
+  *MelonPreferences.cfg*) echo "$*" > "$FAKE/prefs" ;;
+  *"cat "*session*) [ -n "${NOTHING:-}" ] || echo "s,5.0" ;;
+  "shell ls "*) echo session-1.csv ;;
+  "pull "*.csv*) if grep -q "RenderScale = 0.5" "$FAKE/prefs"; then cp "$FAKE/fast.csv" "$3"; else cp "$FAKE/a1.csv" "$3"; fi ;;
+  "pull "*) echo "rendering renderScale 1 -> 0.5" > "$3" ;;
+esac
+FAKE
+chmod +x "$T/adb"
+ab() { FAKE="$T" ADB="$T/adb" SCENARIO_SLEEP=true "$(dirname "$C")/ab-emulator.sh" --set "RenderScale = 0.5" --out "$T/ab" >"$T/out" 2>&1; }
+ab; [ $? = 0 ] && grep -q "^median.*faster" "$T/out" && [ "$(ls "$T/ab"/*.csv | wc -l)" = 4 ] && ok "emulator comparison alternates the setting" || bad "ab"
+grep -q "RenderScale" "$T/prefs" && bad "setting left behind" || ok "setting removed afterwards"
+: > "$T/calls"; QEMU=0 ab; [ $? = 2 ] && [ "$(wc -l < "$T/calls")" = 1 ] && ok "physical device refused and untouched" || bad "physical device"
+NOTHING=1 ab; [ $? = 1 ] && grep -q "recorded nothing" "$T/out" && ok "a launch without a recording fails" || bad "no recording"
 echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]

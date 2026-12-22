@@ -1,16 +1,27 @@
 # Handoff
 
-Branch: `claude/dazzling-goodall-vs68os` (pushed through f8b0b2f, PR #1 open, not merged; later commits are local
+Branch: `claude/dazzling-goodall-vs68os` (pushed through b6776b2, PR #1 open, not merged; later commits are local
 until the owner approves a push). See PROGRESS.md for the commit list.
 
 ## State
 
 - Fresh clone + `tools/build.sh Release` builds: submodules, MonoMod, MelonLoader (net35/net8), NativeHost, Il2Cpp
   support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
-  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`; 61 .NET tests).
+  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`; 76 .NET tests).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
   6.4 fixes). Run against NeonDrop in an emulator only (see "Sixth run").
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
+
+## BTD6 mod compatibility (current work)
+
+Read BTD6_ANDROID.md first: evidence levels, matrix, root causes, test plan. Tablet status: the user reports working
+NeonDrop gameplay; the "awaiting tablet confirmation" notes below are older, and no logs came with the report.
+- Rebuild the port: `Compat/BTD-Mod-Helper/build.sh --game-assemblies DIR [MOD_DIR...]`; its tests: `tests/run.sh`.
+  To change it, edit a clone at the pinned commit and write `git diff` to `android.patch`.
+- Compile references used so far: a clone of `doombubbles/btd6-ci-dependencies` (desktop, no licence file). Keep it outside
+  the repository. The real answer needs the assemblies generated on a device from an authorized copy.
+- Next, once such a copy exists: LemonDiagnostics alone, scan with the generated assemblies, port, CardMonkey, others.
+- Next without it: on-screen buttons for hotkeys; asking Mod Helper's maintainers whether they want the portable changes.
 
 ## First tablet run: framework resolution (fixed on the host, awaiting device confirmation)
 

@@ -28,6 +28,9 @@ version; HANDOFF.md has current state and next steps.
 - `Performance/MelonLoader.Performance` must stay dependency-free and allocation-free on hot paths; add a
   zero-allocation test for any new hot-path API.
 - Benchmarks must keep baseline and optimized simulations bit-identical (`LemonBench` exits 2 on checksum mismatch).
+- `Compat/BTD-Mod-Helper` is GPL-3.0. Never copy code from it (or from GPL mods) into the Apache-2.0 loader, and never commit
+  game files or assemblies generated from a game.
+- Never work around licence checks, game protections or Mod Helper's banned-mod and modded-client checks.
 - Preserve upstream license headers and README credits (Apache-2.0, see LICENSE.md and NOTICE.txt).
 - Commit on the `claude/*` branch; never push or merge without explicit approval from the owner.
 
@@ -39,5 +42,7 @@ version; HANDOFF.md has current state and next steps.
 | Per-frame dispatch | `Dependencies/SupportModules/Component.cs`, `MelonLoader/Melons/Events/MelonEvent.cs` |
 | Launch options | `MelonLoader/MelonLaunchOptions.cs` |
 | Performance library | `Performance/MelonLoader.Performance/` (ARCHITECTURE.md) |
+| BTD6 mods: what is proven, matrix, test plan | BTD6_ANDROID.md, `Compat/` |
+| Will a mod work on Android? | `tools/mod-compat/run.sh --refs <Il2CppAssemblies> MOD.dll...` |
 | Findings and ranking | AUDIT_REPORT.md |
 | Numbers | BENCHMARKS.md, `Performance/Benchmarks/results/host-results.md` |

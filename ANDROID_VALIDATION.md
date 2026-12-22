@@ -1,7 +1,8 @@
 # Android packaging and runtime validation
 
 Status: **packaging verified on the host; the sixth run was also executed in a software-emulated Android 9 arm64 guest
-(see "Sixth run"); every check on a physical device since the fifth tablet run is PENDING.** Except where a section
+(see "Sixth run"). On a physical tablet, the user reports that NeonDrop starts and is playable; no logs came with that
+report, so generation time, memory and mod callbacks on hardware are still unmeasured.** Except where a section
 says otherwise, the text below describes host checks only. No Android device or Unity
 editor exists in the build container. Nothing below was run on Android, and the signal-handler results are from a
 host-side model, not the real runtime.
@@ -304,7 +305,10 @@ another thread.
   process. The example mod's per-frame callbacks logged telemetry every 5 seconds throughout.
 - A failed stage (before the fixes): the game went on to its menu without mods instead of hanging.
 
-**Not verified:** anything on the tablet with this APK, including that its black screen had one of these causes;
+**Tablet:** the user later confirmed NeonDrop gameplay on the physical tablet. Without logs this does not show which
+fix mattered.
+
+**Not verified:** generation time, memory, mod callbacks and sustained play on the tablet;
 Android 10+ storage rules; tagged pointers (Android 11+); vendor GPU drivers; multi-core timing; generation time and memory
 on hardware; 16 KB pages.
 
@@ -314,8 +318,8 @@ on hardware; 16 KB pages.
 file; Unity 6000.4.2f1; IL2CPP; metadata v39; arm64-v8a; package `com.mycompany.neondrop`), checks its SHA-256
 (`75c6c3c56a42dc3f…bc642d55`) and that it contains arm64 libs and metadata v39. The APK is
 not stored in the repo. Alternates: Decantra 1.5.3 (GPL-2.0-only, Unity 6000.3.5f2), Capybara Adventure (Apache-2.0,
-Unity 2021.3, metadata v29; ad SDKs unverified). The loader's package-name blocklist does not list any of them; this was
-a compatibility check, not a bypass.
+Unity 2021.3, metadata v29; ad SDKs unverified). This repository contains no
+package-name blocklist; the installer is a separate project and was not checked for one.
 
 Release APKs are not debuggable. LemonLoader's installer (a separate repository) patches the APK, adds
 `android:debuggable="true"` and signs it with a generated certificate. `device-run.sh` needs that for `run-as`.

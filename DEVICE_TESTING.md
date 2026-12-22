@@ -5,9 +5,12 @@
 `Output/NeonDrop-patched.apk` is a private test build made by `tools/apk/build-test-apk.sh` (NeonDrop, MIT, patched with
 this repo's LemonLoader package; debuggable; signed with a throwaway certificate). Static checks passed
 (`tools/apk/verify-apk.sh`). Confirmed on the tablet: framework resolution (run 1 fix) and the Mono start-up crash in
-`coreclr_initialize` (run 2 fix; the third run got past it). **The third run's fixes (Unity 6 thread export, class-injection
-hook targets, Unity base libraries, JNI class lookup; see ANDROID_VALIDATION.md "Third tablet run") are verified on the
-host only.**
+`coreclr_initialize` (run 2 fix; the third run got past it). The user has since reported that NeonDrop starts and is
+playable on the tablet.
+
+**Diagnostic mod (useful to run once on the tablet):** copy `LemonDiagnostics.dll` to
+`Internal storage/MelonLoader/com.mycompany.neondrop/Mods/`, start the game, wait half a minute and send
+`UserData/LemonDiagnostics/report.txt` (in the same folder as `Mods`). It holds no personal data. Remove the DLL afterwards.
 
 0. **Updating from an earlier test APK:** uninstall the old NeonDrop first (each build is signed with a new throwaway
    certificate, so Android refuses to update over it). Then, in the file manager, delete the folder
@@ -68,6 +71,9 @@ tools/device/emulator-setup.sh install && tools/device/emulator-setup.sh start &
 export ADB="$(tools/device/emulator-setup.sh adb)"
 tools/device/emulator-scenario.sh all --apk Output/NeonDrop-patched.apk --mods Output/Package/<dir>/Examples --out Output/emulator
 ```
+After `all`, `Compat/fixtures/build.sh` and then stage `compat --fixtures .build/fixtures-bin/mods` check what desktop mods
+need: net6/x64 binaries, Harmony on game code, a library mod with a dependent mod, and refusal of mods for other games.
+
 The scenario covers clean install, assembly generation, mod callbacks, touch, home/resume and cached relaunch; single stages can
 be run alone. The setup script makes two byte edits to its local copies of the emulator and guest kernel (explained there).
 
@@ -83,7 +89,7 @@ The API 30 image does not boot this way. Practical points:
 - `input` needs about 25 seconds to start; use `input swipe X Y X Y 1500` so a press spans several frames.
 - Not covered: Android 10+ storage rules, tagged pointers, 16 KB pages, vendor GPU drivers, real multi-core timing.
 
-**Status: none of these steps has been run on a device.** The scripts are tested against a fake adb only. Report
+**Status: the script-based steps below have not been run on a physical device.** The scripts are tested against a fake adb only. Report
 results as PENDING until you have run them. Everything below is run by you, on your own device; the tools never
 install or uninstall an APK and never clear app data.
 

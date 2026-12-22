@@ -29,8 +29,10 @@ dependencies, and an opt-in performance library for mods (`Performance/`). Start
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Performance library design |
 | [BENCHMARKS.md](BENCHMARKS.md) | Host measurements (not Android device results) |
 | [DEPENDENCIES.md](DEPENDENCIES.md), [PERFORMANCE_TARGETS.md](PERFORMANCE_TARGETS.md), [PROGRESS.md](PROGRESS.md) | |
+| [BTD6_ANDROID.md](BTD6_ANDROID.md) | BTD6 mods on Android: what is proven, compatibility matrix, test plan |
 
-Nothing in this branch has been tested on an Android device yet.
+This branch runs NeonDrop (a small open-source Unity 6 game) with mods in an Android emulator; a user also reports
+NeonDrop gameplay on a tablet. It has never been run with BTD6.
 
 ## Lemon Credits
 - [SirCoolness](https://github.com/SirCoolness)

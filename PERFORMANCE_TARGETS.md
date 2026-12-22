@@ -19,6 +19,10 @@ representative of Android device speed. Device targets are goals, not results.
 ## How to measure on a device (not done here)
 
 1. Build with `tools/build.sh`, install via the LemonLoader installer into an authorized test APK.
-2. Enable `[LemonPerformance]` `FrameTimeTracking`, `GcTelemetry`, `ThermalMonitoring` in `MelonPreferences.cfg`.
-3. Collect `adb logcat -s MelonLoader` for 10 minutes; record device model, Android version, Unity version.
-4. Compare with and without `--melonloader.legacyframecallbacks` to isolate the loader change.
+2. In `UserData/MelonPreferences.cfg`, section `[LemonPerformance]`, set `RecordSession = true` and
+   `ThermalMonitoring = true`. Every frame time goes to `UserData/LemonPerformance/session-*.csv`, with CPU, memory, GC and
+   heat every `TelemetryIntervalSeconds`. Without a computer, copy the files with a file manager.
+3. Change one thing at a time. Record the same scene at least twice per side, alternating, 10 minutes each, starting cool.
+4. `tools/perf/compare-sessions.py --before A1.csv A2.csv --after B1.csv B2.csv`. Trust only what it calls faster or slower.
+   On the emulator, `tools/perf/ab-emulator.sh` does steps 2 to 4 (its result does not carry over to a device).
+5. Compare with and without `--melonloader.legacyframecallbacks` to isolate the loader change.

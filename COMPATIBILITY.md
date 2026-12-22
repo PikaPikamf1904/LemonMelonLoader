@@ -1,7 +1,8 @@
 # Compatibility
 
 Status legend: **Built**: compiles/links here. **Tested (host)**: exercised by host tests. **Unverified**: not run on
-a device or against a real game. Nothing in this table has been run on Android hardware in this repository.
+a device or against a real game. **Emulator**: ran in the Android 9 arm64 emulator with NeonDrop. The only hardware
+evidence is the user's report that NeonDrop is playable on a tablet. BTD6 and its mods: `BTD6_ANDROID.md`.
 
 | Target | Status | Notes |
 |---|---|---|
@@ -9,10 +10,11 @@ a device or against a real game. Nothing in this table has been run on Android h
 | Android 16 KB page-size devices | Built / Unverified | With the .NET 10.0.16 layout from `tools/build-runtime.sh`, every shipped `.so` (loader, Dobby, runtime, openssl) is 16 KB-aligned. The bundled .NET 8.0.6 runtime remains 4 KB-aligned and can't load on these devices. Not run on a 16 KB device. |
 | Android 4 KB page-size devices | Unverified | Same runtime as upstream LemonLoader 0.6.6; loader changes here are managed-only plus a lockfile fix. |
 | Android API level | Unverified | Rust `ndk` crate built with `api-level-23`; Rust target default API for `aarch64-linux-android`. Thermal example needs API 29 (status) / 30 (headroom), degrades to Unknown below. |
-| Unity 6000.3.x, IL2CPP metadata v39 | Built (generator) / Unverified | Cpp2IL `558ddd9` contains the v39 reader; Il2CppInterop `8aee6ca` contains the Unity 6 / 6.4 fixes. Not run against a 6000.3 game. |
+| Unity 6000.3-6000.4, IL2CPP metadata v39 | Emulator (6000.4.2f1) | Cpp2IL `558ddd9` contains the v39 reader; Il2CppInterop `8aee6ca` contains the Unity 6 / 6.4 fixes. NeonDrop (6000.4.2f1) generates, loads mods and plays. 6000.3 itself is untested. |
 | Unity 2019–2022 IL2CPP | Unverified | No intentional change. The Cpp2IL/Il2CppInterop bump could regress older games; test before release. |
-| .NET runtime | .NET 10.0.16 (built) or 8.0.6 (bundled, EOL 2026-11-10) | Mono linux-bionic with Lemon's signal-multiplexing patch and `mono_melonloader_*` exports (`Runtime/patches`). The bootstrap loads the newest version present; net8 MelonLoader rolls forward (`LatestMajor`). The 10.0.16 build doesn't export the extra `m_class_*` symbols the 8.0.6 binary had; nothing imports them. Unverified on a device. |
-| Mods targeting `net8` | Built | `MelonLoader.Performance` targets net8, no extra dependencies. |
+| .NET runtime | .NET 10.0.16 (built) or 8.0.6 (bundled, EOL 2026-11-10) | Mono linux-bionic with Lemon's signal-multiplexing patch and `mono_melonloader_*` exports (`Runtime/patches`). The bootstrap loads the newest version present; net8 MelonLoader rolls forward (`LatestMajor`). The 10.0.16 build doesn't export the extra `m_class_*` symbols the 8.0.6 binary had; nothing imports them. 10.0.16 runs in the emulator. |
+| Mods targeting `net6.0`, x64 | Emulator | How desktop mods are usually released; LemonDiagnostics is built that way. Managed code is not tied to x64. |
+| Mods targeting `net8` | Emulator | `MelonLoader.Performance` targets net8, no extra dependencies. |
 | Mono (non-IL2CPP) Unity games | Unverified | `SupportModules/Mono` builds; `Preload` (net20) does not build on Linux MSBuild. |
 
 ## Toolchain compatibility

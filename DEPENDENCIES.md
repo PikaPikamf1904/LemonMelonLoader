@@ -49,7 +49,7 @@ TrevTV/Ferrex `mono-thread-checking`), `jni 0.21.1`, `ndk 0.9.0`.
 | `dotnet_fixed_gc/libcoreclr.so` (+ `.dbg`) | .NET 8.0.6 linux-bionic, Mono statically linked, Lemon patches. Built with NDK r26 clang 17.0.2 / LLD 17 | **4 KB-aligned**; .NET 8 is EOL |
 | `dotnet_fixed_gc/libmonosgen-2.0.a`, `libmono-component-*.a` | The patched static archives (differ from stock 8.0.6) | Relinking them with 16 KB alignment reproduces the original's 1,422 exports, but System.Globalization.Native objects are not included and the other runtime libs are 4 KB anyway |
 | `openssl/libssl.so`, `libcrypto.so` | OpenSSL for Android | 64 KB-aligned (OK) |
-| `net6/*.dll` | Newtonsoft.Json, Il2Cpp AssetBundle/ImageConversion managers | |
+| `net6/*.dll` | Newtonsoft.Json, Il2Cpp AssetBundle/ImageConversion managers | Copied into the net8 loader output; many mods reference them. |
 
 `libdobby.so` (NEEDED by `libBootstrap.so`): `dobby-sys` links against a prebuilt `dobby_libraries/android/arm64/libdobby.so`
 (version string `Dobby-20230329-b0176de`, 4 KB-aligned). `tools/build-dobby.sh` rebuilds jmpews/Dobby at `b0176de`
