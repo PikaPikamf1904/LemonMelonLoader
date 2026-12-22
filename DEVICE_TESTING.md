@@ -87,6 +87,10 @@ The API 30 image does not boot this way. Practical points:
 - **Leave the host idle while the guest boots.** With less than a full core Android's watchdog kills `system_server`. After that
   restart `sdcard` cannot mount shared storage (`failed to sdcardfs_setup`), so installs fail and `settings` or `pm` hang. It looks like
   a very slow loader but the loader is not running. Remedy: `emulator-setup.sh stop`, `wipe`, `prepare`.
+- **Status 2026-12-22: the guest no longer boots reliably here**, although it did earlier the same day with the same files. Four
+  boots in a row ended in a watchdog restart, three of them wiped and with an idle host. `hold-watchdog.py` (started by `start`)
+  attaches a debugger to `system_server`, which the watchdog respects; it held one boot for 20 minutes, and in the next one the
+  connection never got an answer. A host with `/dev/kvm` or an arm64 host, or a tablet, is the better next step.
 - Do not stop `audioserver` to save CPU time: the framework restarts, with the same result.
 - After booting, wait for the load to drop, set `settings put global hide_error_dialogs 1`, `settings put system
   screen_off_timeout 2147483647` and `svc power stayon true`. A dialog on top takes the focus, and Unity then does not

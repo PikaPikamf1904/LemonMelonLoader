@@ -23,9 +23,9 @@ classes; every one found its target in the desktop references. "LIKELY" and "PAR
 
 | Kind | Mod (commit) | Compiles | Scan | Patches | Emulator | Expected limits on Android |
 |---|---|---|---|---|---|---|
-| Diagnostics | LemonDiagnostics (this repo) | yes | PARTIAL, on purpose | 2, applied by hand | @DIAG@ | none; it calls Windows functions to test that they fail cleanly |
-| Performance | PerformanceMonitorMod (this repo) | yes | LIKELY | 0 | @PERF@ | settings the game stripped are reported and skipped |
-| Library mod + dependent mod | `Compat/fixtures` (this repo) | yes | as intended | 2, one broken on purpose | @FIX@ | none |
+| Diagnostics | LemonDiagnostics (this repo) | yes | PARTIAL, on purpose | 2, applied by hand | pending | none; it calls Windows functions to test that they fail cleanly |
+| Performance | PerformanceMonitorMod (this repo) | yes | LIKELY | 0 | pending | settings the game stripped are reported and skipped |
+| Library mod + dependent mod | `Compat/fixtures` (this repo) | yes | as intended | 2, one broken on purpose | pending | none |
 | Library | BTD Mod Helper 3.6.15 + `android.patch` | yes | PARTIAL | 157 | not possible without BTD6 | see `Compat/BTD-Mod-Helper/README.md` |
 | New tower | CardMonkey (de44a64) | yes | LIKELY | 0 | no | |
 | New upgrades | UltimateCrosspathing (ff0f451) | yes | LIKELY | 7 | no | |
