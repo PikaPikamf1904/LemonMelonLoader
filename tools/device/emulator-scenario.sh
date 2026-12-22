@@ -7,19 +7,21 @@
 #   compat     restart with LemonDiagnostics and the fixture mods (Compat/fixtures/build.sh): what desktop mods need works
 #   structs    restart with FixtureStructs.dll: hooks and injected classes with IL2CPP structs work (ARM64 rules)
 #   soak       play for --minutes (default 10) with touches and home/back: no crash, no restart, no memory growth
+#   https      restart with FixtureHttps.dll: the loader's HTTPS check refuses every kind of bad certificate
+#   quit       restart, press QUIT: the activity closes, preferences are saved, and the game starts again afterwards
 #   all        clean, play, resume, relaunch
 #
 # Usage: ADB=$(tools/device/emulator-setup.sh adb) tools/device/emulator-scenario.sh STAGE --apk FILE --mods DIR --out DIR
 #   --mods: folder with PerformanceMonitorMod.dll, MelonLoader.Performance.dll and, for compat, LemonDiagnostics.dll (the
-#           package's Examples/); compat and structs also need --fixtures .build/fixtures-bin/mods
+#           package's Examples/); compat, structs and https also need --fixtures .build/fixtures-bin/mods
 # "clean" takes 30-45 minutes in software emulation. Screenshots (*.png) and logs go to --out; look at the screenshots,
 # the script cannot judge a picture. Refuses anything but an emulator. Exit: 0 passed, 1 failed, 2 usage.
 set -uo pipefail
 STAGE="${1:-}"; [ $# -gt 0 ] && shift
 APK=""; MODS=""; OUT=""; FIXTURES=""; MINUTES=10; PKG=com.mycompany.neondrop
 while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; --fixtures) FIXTURES="$2" ;; --minutes) MINUTES="$2" ;; *) break ;; esac; shift 2; done
-case "$STAGE" in clean|play|resume|relaunch|compat|structs|soak|all) ;; *) STAGE="" ;; esac
-[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,18p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+case "$STAGE" in clean|play|resume|relaunch|compat|structs|https|quit|soak|all) ;; *) STAGE="" ;; esac
+[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,20p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 ADB_BIN="${ADB:-adb}"; WAIT="${SCENARIO_SLEEP:-sleep}"
 DATA="/sdcard/MelonLoader/$PKG"; LOGS="$DATA/MelonLoader"; ACTIVITY="$PKG/com.unity3d.player.UnityPlayerGameActivity"
 sh_() { "$ADB_BIN" shell "$@" 2>/dev/null | tr -d '\r'; }
@@ -148,6 +150,43 @@ stage_structs() {
   n="$(grep -c ' OK' <<<"$text")"
   ! grep -q ' FAIL' <<<"$text" && [ "$n" -ge 8 ] || die "$n struct probes passed, 8 expected"
   wait_update 600; no_crash; ok "$n struct probes"
+}
+
+stage_https() {
+  local f=FixtureHttps.dll t=0 text c missing=""
+  [ -f "$FIXTURES/$f" ] || { echo "ERROR: https needs --fixtures with $f" >&2; exit 2; }
+  sh_ "am force-stop $PKG" >/dev/null; telemetry_on
+  "$ADB_BIN" push "$FIXTURES/$f" "$DATA/Mods/" >/dev/null || die "push mod"
+  launch
+  until text="$(sh_ "grep -h 'https probe' $LOGS/Latest.log")"; grep -q 'client-only' <<<"$text" && grep -q 'system-roots' <<<"$text"; do
+    [ -n "$(app_pid)" ] && [ $t -lt 1200 ] || { echo "$text"; sh_ "rm -f $DATA/Mods/$f"; die "the HTTPS probes did not finish"; }
+    "$WAIT" 10; t=$((t + 10))
+  done
+  sh_ "rm -f $DATA/Mods/$f" >/dev/null; echo "$text"
+  for c in trusted untrusted-issuer self-signed expired not-yet-valid wrong-host-name damaged-signature client-only system-roots; do
+    grep -q "https probe $c OK" <<<"$text" || missing="$missing $c"
+  done
+  [ -z "$missing" ] || die "HTTPS probes failed:$missing"
+  wait_update 600; no_crash; ok "9 HTTPS probes"
+}
+
+shown() { sh_ "dumpsys activity activities" | grep -q "ActivityRecord{[^}]*$PKG/"; }
+
+stage_quit() {
+  local p new w h t=0
+  sh_ "am force-stop $PKG" >/dev/null; telemetry_on; launch; wait_update 1200; wait_telemetry "mod callbacks running"
+  p="$(app_pid)"; shown || die "the activity is not listed before QUIT"
+  IFS=x read -r w h < <(sh_ "wm size" | sed -n 's/.*: *//p' | tail -1); shot quit-before
+  sh_ "input swipe $((w / 2)) $((h * 21 / 32)) $((w / 2)) $((h * 21 / 32)) 1500" >/dev/null
+  while shown; do [ $t -lt 180 ] || { shot quit-after; die "the activity is still open $t s after QUIT"; }; "$WAIT" 5; t=$((t + 5)); done
+  shot quit-after; ok "activity closed within $t s of QUIT"
+  [ -n "$(sh_ "grep -h 'Preferences Saved' $LOGS/Latest.log")" ] || die "preferences were not saved"; ok "preferences saved"
+  "$WAIT" 15; collect; no_crash
+  # Android may keep the process of a closed app; what matters is that the game can be opened again.
+  new="$(app_pid)"; echo "process after QUIT: ${new:-ended}"
+  sh_ "am start -n $ACTIVITY" >/dev/null; "$WAIT" 30; new="$(app_pid)"; [ -n "$new" ] || die "the app died when opened again"
+  [ "$new" = "$p" ] && echo "opened again in the same process" || wait_update 1200
+  wait_telemetry "opened again after QUIT, mod callbacks running"; no_crash; shot quit-reopened
 }
 
 rss_kb() { sh_ "grep VmRSS /proc/$1/status" | tr -dc 0-9; }

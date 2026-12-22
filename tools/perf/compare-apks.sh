@@ -32,18 +32,20 @@ status() { sh_ "grep $2 /proc/$1/status" | tr -dc 0-9; }
 launch() { # leaves P (process) and T0 (clock before the start)
   sh_ "am force-stop $PKG; rm -f $ML/Latest.log"; "$PAUSE" 5
   T0="$(sh_ "date +%H:%M:%S.%N; am start -n $PKG/com.unity3d.player.UnityPlayerGameActivity >/dev/null" | head -1)"
-  local t=0
+  local t=0 host; host="$(date +%s)"
   until UP="$(first_update)"; [ -n "$UP" ]; do
     [ $t -lt "$LIMIT" ] || die "$1: no first frame after $LIMIT s"
     "$PAUSE" 3; t=$((t + 3))
     P="$(sh_ "pidof $PKG")"; [ -n "$P" ] || [ $t -lt 60 ] || die "$1: the app is not running"
   done
+  WAITED=$(($(date +%s) - host))
   P="$(sh_ "pidof $PKG")"; [ -n "$P" ] || die "$1: the app died"
 }
 
 install() { # build, apk
   sh_ "am force-stop $PKG"
   "${A[@]}" install -r -g "$2" 2>&1 | grep -q Success || die "$1: install refused (another signature? nothing was removed)"
+  sh_ "appops set $PKG MANAGE_EXTERNAL_STORAGE allow" # "All files access" on Android 11+, where the loader keeps its files
   # Config.cfg and Il2CppAssemblies are results of the generator, not program files; without them it would run again.
   sh_ "cd $ML && rm -rf net8 net35 Dependencies/SupportModules && find Dependencies/Il2CppAssemblyGenerator -type f ! -name '*.cfg' -exec rm -f {} +"
 }
@@ -51,7 +53,10 @@ install() { # build, apk
 measure() { # build round run
   launch "$1"
   local took c0 c1 peak idle
-  took="$(awk -v a="$T0" -v b="$UP" 'function s(t, p) { split(t, p, ":"); return p[1] * 3600 + p[2] * 60 + p[3] } BEGIN { d = s(b) - s(a); if (d < 0) d += 86400; printf "%.2f", d }')"
+# The log may use another time zone than the shell. Zones differ by quarter hours, so take the rest of that and add
+  # the quarter hours this computer waited.
+  took="$(awk -v a="$T0" -v b="$UP" -v w="$WAITED" 'function s(t, p) { split(t, p, ":"); return p[1] * 3600 + p[2] * 60 + p[3] }
+    BEGIN { d = (s(b) - s(a) + 86400) % 900; if (w > d) d += 900 * int((w - d) / 900 + 0.5); printf "%.2f", d }')"
   c0="$(cpu "$P")"; peak="$(status "$P" VmHWM)"
   "$PAUSE" "$SECS"
   [ "$(sh_ "pidof $PKG")" = "$P" ] || die "$1: the app died while idle"

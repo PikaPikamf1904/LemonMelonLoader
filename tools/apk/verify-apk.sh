@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Independent checks of a patched LemonLoader test APK.
 # Usage: tools/apk/verify-apk.sh APK PACKAGE_DIR PKG_ID [ORIGINAL_APK]   (default original: .build/apk/fixture/NeonDrop.apk)
-# Uses Android's own apksig library (Apache-2.0, downloaded from Google's Maven and SHA-256 pinned).
+# Uses Android's own apksig library (apksig.sh).
 # Nothing here installs or runs the APK; it proves structure and signature, not runtime behaviour.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 APK="${1:?apk}"; PKGDIR="${2:?package dir}"; PKGID="${3:?package id}"; ORIG="${4:-$ROOT/.build/apk/fixture/NeonDrop.apk}"
 WORK="$ROOT/.build/apk"; mkdir -p "$WORK/apksig"
-JAR="$WORK/apksig/apksig-8.5.0.jar"; JAR_SHA=c4f6fdf2148490296f422a7eb37647ea11d1c3b02f1f2349c33ce257f3c29b1f
-if [ ! -f "$JAR" ] || [ "$(sha256sum "$JAR" | cut -d' ' -f1)" != "$JAR_SHA" ]; then
-  curl -fsSL -o "$JAR" https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.5.0/apksig-8.5.0.jar
-  [ "$(sha256sum "$JAR" | cut -d' ' -f1)" = "$JAR_SHA" ] || { echo "FAIL: apksig jar hash mismatch" >&2; exit 1; }
-fi
+. "$HERE/apksig.sh"
 javac -cp "$JAR" -d "$WORK/apksig" "$HERE/Verify.java" 2>/dev/null
 fail=0; ok(){ echo "PASS: $1"; }; bad(){ echo "FAIL: $1"; fail=1; }
 out="$(java -cp "$JAR:$WORK/apksig" Verify "$APK" 2>/dev/null || true)"; echo "$out" | sed 's/^/  /'

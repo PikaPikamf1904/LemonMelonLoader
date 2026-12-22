@@ -127,6 +127,11 @@ prepare() {
     "$A" shell 'kill $(pidof com.android.systemui)' || true; sleep 15; t=$((t + 1))
     [ $t -lt 10 ] || { echo "ERROR: a system dialog keeps the focus" >&2; exit 1; }
   done
+  # After a slow boot the shared storage can appear minutes after "boot completed".
+  t=0
+  until "$A" shell 'mkdir -p /sdcard/MelonLoader && ls -d /sdcard/MelonLoader' 2>/dev/null | grep -q '^/sdcard'; do
+    sleep 5; t=$((t + 5)); [ $t -lt 600 ] || { echo "ERROR: no shared storage" >&2; exit 1; }
+  done
   echo "ready: $("$A" shell uptime | tr -d '\r')"
 }
 

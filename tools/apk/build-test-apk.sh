@@ -4,8 +4,9 @@
 # Output: Output/NeonDrop-patched.apk (private test artifact; do not publish without the owner's approval).
 #
 # The patcher is LemonLoader/MelonLoaderInstaller (GPL-3.0). It is cloned at a pinned commit into .build/ and is
-# never committed or redistributed here. It signs with a freshly generated certificate each run, so the APK hash
-# differs between runs. Uses only public downloads; no accounts or credentials.
+# never committed or redistributed here. It signs with a new certificate each run; sign-test-apk.sh then replaces
+# that signature, so builds from the same checkout can be installed over each other.
+# Uses only public downloads; no accounts or credentials.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"; cd "$ROOT"
 : "${DOTNET_ROOT:=$HOME/.dotnet}"; export DOTNET_ROOT PATH="$DOTNET_ROOT:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
@@ -44,5 +45,5 @@ git -C "$W/installer" checkout -q "$INSTALLER_COMMIT"
 dotnet build "$HERE/PatchDriver" -c Release -p:InstallerDir="$ROOT/$W/installer" -o "$W/driver" >/dev/null
 dotnet "$W/driver/PatchDriver.dll" "$ROOT/$W/job" "$PKGID" "$UNITY" | tail -8
 
-mkdir -p Output; cp "$W/job/out/base.apk" Output/NeonDrop-patched.apk
+mkdir -p Output; tools/apk/sign-test-apk.sh "$W/job/out/base.apk" Output/NeonDrop-patched.apk
 tools/apk/verify-apk.sh Output/NeonDrop-patched.apk "$PKGDIR" "$PKGID" "$W/fixture/NeonDrop.apk"

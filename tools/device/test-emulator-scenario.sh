@@ -23,6 +23,10 @@ case "$1" in
     *"grep -h 'diag frames'"*) echo yes ;;
     *"grep -h 'struct probe'"*) for p in small-return small-parameters large-parameter large-return large-return-replaced injected-class injected-fields hook-cost; do
       echo "struct probe $p starting"; [ "$p" = "${BADSTRUCT:-}" ] && echo "struct probe $p FAIL x" || echo "struct probe $p OK"; done ;;
+    *"grep -h 'https probe'"*) for p in trusted untrusted-issuer self-signed expired not-yet-valid wrong-host-name damaged-signature client-only system-roots; do
+      [ "$p" = "${BADCERT:-}" ] && echo "https probe $p FAIL x" || echo "https probe $p OK"; done ;;
+    "dumpsys activity"*) if [ -n "${STUCK:-}" ] || ! grep -q "input swipe 180 420" "$FAKE/log"; then echo "ActivityRecord{1 u0 com.mycompany.neondrop/.X t1}"; fi ;;
+    *"Preferences Saved"*) [ -z "${UNSAVED:-}" ] && echo yes ;;
     *VmRSS*) echo "VmRSS: $((400000 + ${GROW:-0} * $(n rss))) kB" ;;
     "cat "*Latest.log) sed -n "/^stage_compat/,/^WANT/{s/^[^|]*|//;/\(Game\|diag\|fixture\|by Ninja\)/p}" "$RUN_SCRIPT" | grep -v "${LACKS:-nothing-lacks}"; echo "${EXTRA:-}" ;;
     *"pm install"*) echo Success ;;
@@ -30,7 +34,7 @@ case "$1" in
 esac
 true
 FAKE
-chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/FixtureStructs.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
+chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/FixtureStructs.dll" "$T/FixtureHttps.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
 run() { # stage; environment selects the fault
   rm -rf "$T/st"; mkdir "$T/st"
   RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" --minutes 3 >"$T/txt" 2>&1
@@ -50,6 +54,11 @@ LACKS="value 42" run compat; expect 1 "a missing compat line fails" "MISSING: fi
 EXTRA="diag probe overlay FAIL x" run compat; expect 1 "a failed probe fails" "diagnostic probe failed" $?
 run structs; expect 0 "struct probes pass" "PASS: structs" $?
 BADSTRUCT=large-return run structs; expect 1 "a failed struct probe fails" "7 struct probes passed" $?
+run https; expect 0 "HTTPS probes pass" "PASS: https" $?
+BADCERT=expired run https; expect 1 "an accepted bad certificate fails" "probes failed: expired" $?
+run quit; expect 0 "quit passes" "PASS: quit" $?
+STUCK=1 run quit; expect 1 "an activity that stays open fails" "still open" $?
+UNSAVED=1 run quit; expect 1 "unsaved preferences fail" "not saved" $?
 run soak; expect 0 "soak passes" "PASS: soak" $?
 GROW=120000 run soak; expect 1 "growing memory fails" "memory grew" $?
 NOMOD=1 run soak; expect 1 "soak: mod callbacks stopped" "OnUpdate stopped" $?
