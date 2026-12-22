@@ -52,6 +52,11 @@ check_mod() {
   ok "support module and example mod loaded"
 }
 
+# The example mod logs nothing by default, and the checks need its per-frame log lines.
+telemetry_on() {
+  sh_ "mkdir -p $DATA/UserData; printf '[LemonPerformance]\nFrameTimeTracking = true\nGcTelemetry = true\nTelemetryIntervalSeconds = 5.0\n' > $DATA/UserData/MelonPreferences.cfg" >/dev/null
+}
+
 launch() { sh_ "logcat -c; rm -f $LOGS/Latest.log $LOGS/Latest-Bootstrap.log; am start -n $ACTIVITY" >/dev/null; "$WAIT" 15; }
 
 stage_clean() {
@@ -60,10 +65,10 @@ stage_clean() {
   "$ADB_BIN" push "$MODS/PerformanceMonitorMod.dll" "$MODS/MelonLoader.Performance.dll" "$DATA/Mods/" >/dev/null || die "push mods"
   "$ADB_BIN" push "$APK" /data/local/tmp/scenario.apk >/dev/null || die "push APK"
   case "$(sh_ "pm install -g /data/local/tmp/scenario.apk; rm /data/local/tmp/scenario.apk")" in *Success*) ;; *) die "install" ;; esac
-  launch; wait_update 5400; ok "clean install: first Update reached"
+  telemetry_on; launch; wait_update 5400; ok "clean install: first Update reached"
   local n; n="$(sh_ "ls $LOGS/Il2CppAssemblies | grep -c '\\.dll'")"
   [ "${n:-0}" -ge 50 ] || die "only ${n:-0} generated assemblies"; ok "$n assemblies generated"
-  check_mod; no_crash; "$WAIT" 20; shot clean
+  check_mod; wait_telemetry "mod callbacks running"; no_crash; shot clean
 }
 
 stage_play() {
@@ -72,7 +77,7 @@ stage_play() {
   shot play-before
   # Long presses: at an emulator's frame rate a short tap can fall between two frames.
   sh_ "input swipe $((w / 2)) $((h / 2)) $((w / 2)) $((h / 2)) 1500" >/dev/null; shot play-started
-  sh_ "for x in 3 4 5 6 7; do input swipe \$((x * $w / 10)) $((h * 3 / 4)) \$((x * $w / 10)) $((h * 3 / 4)) 500; done" >/dev/null
+  sh_ "for x in 3 5 7; do input swipe \$((x * $w / 10)) $((h * 3 / 4)) \$((x * $w / 10)) $((h * 3 / 4)) 500; done" >/dev/null
   shot play-after
   [ "$(app_pid)" = "$p" ] || die "the app died during play"
   cmp -s "$OUT/play-before.png" "$OUT/play-started.png" && die "the screen did not change after PLAY"
@@ -87,9 +92,9 @@ stage_resume() {
 }
 
 stage_relaunch() {
-  sh_ "am force-stop $PKG" >/dev/null; launch; wait_update 1200
+  sh_ "am force-stop $PKG" >/dev/null; telemetry_on; launch; wait_update 1200
   [ -z "$(sh_ "grep -h 'Writing assemblies' $LOGS/Latest.log")" ] || die "assemblies were generated again"
-  ok "relaunch: first Update with cached assemblies"; check_mod; no_crash; "$WAIT" 20; shot relaunch
+  ok "relaunch: first Update with cached assemblies"; check_mod; wait_telemetry "mod callbacks running"; no_crash; shot relaunch
 }
 
 [ "$("$ADB_BIN" get-state 2>/dev/null | tr -d '\r')" = device ] || { echo "ERROR: no device" >&2; exit 2; }
