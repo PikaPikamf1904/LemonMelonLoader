@@ -159,6 +159,8 @@ namespace MelonLoader.Support
                 // (startup_status.rs, FIRST_UPDATE_MARKER).
                 firstUpdateReported = true;
                 MelonLogger.Msg("[Startup] first Update reached");
+                InternalUtils.StartupTimeline.Mark("first-frame");
+                MelonLogger.Msg(InternalUtils.StartupTimeline.Report());
             }
 
             SceneHandler.OnUpdate();

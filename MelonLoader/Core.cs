@@ -56,6 +56,8 @@ namespace MelonLoader
             //Net20Compatibility.TryInstall();
 #endif
 
+            InternalUtils.StartupTimeline.Mark("jni-and-files");
+
             MelonUtils.SetupWineCheck();
             Utils.MelonConsole.Init();
 
@@ -67,6 +69,7 @@ namespace MelonLoader
             Assertions.LemonAssertMapping.Setup();
 
             MelonUtils.Setup(AppDomain.CurrentDomain);
+            InternalUtils.StartupTimeline.Mark("environment");
             BootstrapInterop.SetDefaultConsoleTitleWithGameName(UnityInformationHandler.GameName, 
                 UnityInformationHandler.GameVersion);
 
@@ -103,6 +106,7 @@ namespace MelonLoader
 
             MonoMod.Logs.DebugLog.OnLog += (string source, DateTime time, MonoMod.Logs.LogLevel level, string message) => MelonDebug.Msg($"[MonoMod] [{source}] [{level}] {message}");
 
+            InternalUtils.StartupTimeline.Mark("game-info");
             HarmonyInstance = new HarmonyLib.Harmony(BuildInfo.Name);
             
 #if NET6_0_OR_GREATER
@@ -113,19 +117,24 @@ namespace MelonLoader
             Fixes.DotnetModHandlerRedirectionFix.Install();
 #endif
 
+            InternalUtils.StartupTimeline.Mark("context-fixes");
             Fixes.ForcedCultureInfo.Install();
             Fixes.InstancePatchFix.Install();
             Fixes.ProcessFix.Install();
+            InternalUtils.StartupTimeline.Mark("runtime-fixes");
 
 #if NET6_0_OR_GREATER
             Fixes.Il2CppInteropFixes.Install();
             Fixes.Il2CppInteropHookFinderFixes.Install();
             Fixes.Il2CppICallInjector.Install();
+            InternalUtils.StartupTimeline.Mark("interop-fixes");
 #endif
 
             PatchShield.Install();
+            InternalUtils.StartupTimeline.Mark("patch-shield");
 
             MelonPreferences.Load();
+            InternalUtils.StartupTimeline.Mark("preferences");
 
             MelonCompatibilityLayer.LoadModules();
             
@@ -134,6 +143,7 @@ namespace MelonLoader
 
             MelonEvents.MelonHarmonyEarlyInit.Invoke();
             MelonEvents.OnPreInitialization.Invoke();
+            InternalUtils.StartupTimeline.Mark("plugins");
 
             return 0;
         }
@@ -151,6 +161,7 @@ namespace MelonLoader
                 _success = Il2CppAssemblyGenerator.Run();
 #endif
 
+            InternalUtils.StartupTimeline.Mark("generator");
             return _success ? 0 : 1;
         }
 
@@ -161,17 +172,20 @@ namespace MelonLoader
 
             MelonEvents.OnPreModsLoaded.Invoke();
             MelonHandler.LoadMelonFolders<MelonMod>(MelonEnvironment.ModsDirectory);
+            InternalUtils.StartupTimeline.Mark("mods");
 
 #if NET6_0_OR_GREATER
             // Needs the generated Il2Cpp assemblies (see Il2CppInteropFixes.InstallClassInjectorFixes).
             Fixes.Il2CppInteropFixes.InstallClassInjectorFixes();
 #endif
+            InternalUtils.StartupTimeline.Mark("injector-fixes");
 
             MelonEvents.OnPreSupportModule.Invoke();
             if (!SupportModule.Setup())
                 return 1;
 
             AddUnityDebugLog();
+            InternalUtils.StartupTimeline.Mark("support-module");
 
 #if NET6_0_OR_GREATER
             RegisterTypeInIl2Cpp.SetReady();
@@ -180,6 +194,7 @@ namespace MelonLoader
 
             MelonEvents.MelonHarmonyInit.Invoke();
             MelonEvents.OnApplicationStart.Invoke();
+            InternalUtils.StartupTimeline.Mark("mod-start");
 
             return 0;
         }

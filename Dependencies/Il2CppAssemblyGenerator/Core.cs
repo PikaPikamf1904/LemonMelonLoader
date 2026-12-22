@@ -8,6 +8,7 @@ using System.Reflection;
 using JNISharp.NativeInterface;
 using MelonLoader.Il2CppAssemblyGenerator.Packages;
 using MelonLoader.Il2CppAssemblyGenerator.Packages.Models;
+using MelonLoader.InternalUtils;
 using MelonLoader.Modules;
 using MelonLoader.Utils;
 
@@ -58,6 +59,27 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 #pragma warning disable IDE0051 // Remove unused private members; called via reflection
         private static int Run()
 #pragma warning restore IDE0051
+        {
+            // The next launch skips all of this while the stamp holds.
+            GenerationStamp.Delete(BasePath);
+            int result = CheckAndGenerate();
+            if (result == 0 && !MelonLaunchOptions.Il2CppAssemblyGenerator.HasOverrides)
+            {
+                try
+                {
+                    bool offline = !MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode && !RemoteAPI.Answered;
+                    GenerationStamp.Write(BasePath, MelonEnvironment.Il2CppAssembliesDirectory, UnityInformationHandler.EngineVersion.ToString(),
+                        GameAssemblyPath, DateTime.UtcNow, offline ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7));
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"The next launch will check the assemblies again: {ex.Message}");
+                }
+            }
+            return result;
+        }
+
+        private static int CheckAndGenerate()
         {
             Config.Initialize();
 

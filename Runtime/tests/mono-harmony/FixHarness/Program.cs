@@ -28,7 +28,8 @@ static class Program
         // Phase 1 (Core.Initialize): no Il2Cpp assemblies exist yet, as on a first launch.
         var expected = new System.Collections.Generic.Dictionary<string, int>
         {
-            ["MelonLoader.Fixes.Il2CppInteropFixes"] = 6,
+            ["MelonLoader.Fixes.Il2CppInteropFixes"] = 1,
+            ["MelonLoader.Fixes.Il2CppInteropGeneratorFixes"] = 5,
             // ScriptingMethodInvoke everywhere; the two ARM64-only finder patches are skipped on other hosts.
             ["MelonLoader.Fixes.Il2CppInteropHookFinderFixes"] = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? 3 : 1,
         };

@@ -19,6 +19,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         }
         internal static InfoStruct Info = new InfoStruct();
 
+        /// <summary>A host answered, also when it only said that it does not know the game.</summary>
+        internal static bool Answered;
+
         private class HostInfo
         {
             internal string URL = null;
@@ -98,6 +101,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     if (hre.StatusCode == System.Net.HttpStatusCode.NotFound)
                     {
                         Core.Logger.Msg($"Game Not Found on RemoteAPI Host ({info.URL})");
+                        Answered = true;
                         break;
                     }
 
@@ -105,6 +109,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     continue;
                 }
 
+                Answered = true;
                 var isResponseNull = string.IsNullOrEmpty(Response);
                 MelonDebug.Msg($"Response = {(isResponseNull ? "null" : Response) }");
                 if (isResponseNull)

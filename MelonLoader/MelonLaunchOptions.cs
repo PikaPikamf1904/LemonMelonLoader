@@ -212,10 +212,16 @@ namespace MelonLoader
             public static string ForceVersion_Dumper { get; internal set; }
             public static string ForceRegex { get; internal set; }
 
+            /// <summary>Load the generator and contact its web service on every launch, as before.</summary>
+            public static bool AlwaysCheck { get; internal set; }
+
+            internal static bool HasOverrides => ForceRegeneration || !string.IsNullOrEmpty(ForceVersion_Dumper) || !string.IsNullOrEmpty(ForceRegex);
+
             internal static void Setup()
             {
                 WithoutArg["melonloader.agfoffline"] = () => OfflineMode = true;
                 WithoutArg["melonloader.agfregenerate"] = () => ForceRegeneration = true;
+                WithoutArg["melonloader.agfalwayscheck"] = () => AlwaysCheck = true;
                 WithArg["melonloader.agfvdumper"] = (string arg) => ForceVersion_Dumper = arg;
                 WithArg["melonloader.agfregex"] = (string arg) => ForceRegex = arg;
             }
