@@ -63,6 +63,14 @@ The sections below need a computer with adb and are optional.
 
 ## Emulator without KVM
 
+```
+tools/device/emulator-setup.sh install && tools/device/emulator-setup.sh start && tools/device/emulator-setup.sh prepare
+export ADB="$(tools/device/emulator-setup.sh adb)"
+tools/device/emulator-scenario.sh all --apk Output/NeonDrop-patched.apk --mods Output/Package/<dir>/Examples --out Output/emulator
+```
+The scenario covers clean install, assembly generation, mod callbacks, touch, home/resume and cached relaunch; single stages can
+be run alone. The setup script makes two byte edits to its local copies of the emulator and guest kernel (explained there).
+
 An x86-64 container without `/dev/kvm` can still run an arm64 guest in software. What worked: Android Emulator 30.0.12,
 system image `android-28;default;arm64-v8a`, `-accel off -gpu swiftshader_indirect -no-window -no-audio -no-snapshot
 -memory 4096 -feature -VirtioInput,-MultiDisplay,GLESDynamicVersion` (the last one gives GLES 3.0, which NeonDrop needs).

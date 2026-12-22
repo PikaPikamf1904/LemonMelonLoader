@@ -15,6 +15,7 @@ tools/test-il2cpp-exports.sh
 tools/apk/test-check-game-libs.sh
 tools/device/test-device-tools.sh
 tools/device/test-emulator-loop.sh
+tools/device/test-emulator-scenario.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh

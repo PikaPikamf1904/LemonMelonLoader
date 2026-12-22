@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Checks a patched NeonDrop APK end to end on the emulator. Each stage can be run alone, in this order:
+#   clean      uninstall, delete the loader's files, install, first launch: assembly generation up to the first Update
+#   play       press PLAY and tap in the game; the example mod must keep logging
+#   resume     home button, then back: same process, mod still logging
+#   relaunch   restart with cached assemblies: first Update again, no generation
+#   all        all of them
+#
+# Usage: ADB=$(tools/device/emulator-setup.sh adb) tools/device/emulator-scenario.sh STAGE --apk FILE --mods DIR --out DIR
+#   --mods: folder with PerformanceMonitorMod.dll and MelonLoader.Performance.dll (the package's Examples/)
+# "clean" takes 30-45 minutes in software emulation. Screenshots (*.png) and logs go to --out; look at the screenshots,
+# the script cannot judge a picture. Refuses anything but an emulator. Exit: 0 passed, 1 failed, 2 usage.
+set -uo pipefail
+STAGE="${1:-}"; [ $# -gt 0 ] && shift
+APK=""; MODS=""; OUT=""; PKG=com.mycompany.neondrop
+while [ $# -ge 2 ]; do case "$1" in --apk) APK="$2" ;; --mods) MODS="$2" ;; --out) OUT="$2" ;; *) break ;; esac; shift 2; done
+case "$STAGE" in clean|play|resume|relaunch|all) ;; *) STAGE="" ;; esac
+[ -n "$STAGE" ] && [ -n "$OUT" ] && [ $# = 0 ] || { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+ADB_BIN="${ADB:-adb}"; WAIT="${SCENARIO_SLEEP:-sleep}"
+DATA="/sdcard/MelonLoader/$PKG"; LOGS="$DATA/MelonLoader"; ACTIVITY="$PKG/com.unity3d.player.UnityPlayerGameActivity"
+sh_() { "$ADB_BIN" shell "$@" 2>/dev/null | tr -d '\r'; }
+ok() { echo "ok: $1"; }
+die() { echo "FAIL: $1"; collect; exit 1; }
+shot() { "$ADB_BIN" exec-out screencap -p > "$OUT/$1.png"; }
+collect() { for f in Latest.log Latest-Bootstrap.log startup-status.log native-crash.log; do "$ADB_BIN" pull "$LOGS/$f" "$OUT/$STAGE-$f" >/dev/null 2>&1; done; }
+app_pid() { sh_ "pidof $PKG"; }
+telemetry() { sh_ "grep -c 'LemonPerformanceMonitor. frames' $LOGS/Latest.log"; }
+no_crash() { [ -z "$(sh_ "ls $LOGS/native-crash.log")" ] || die "native-crash.log exists"; }
+
+wait_update() { # seconds
+  local t=0
+  until [ -n "$(sh_ "grep -h 'first Update reached' $LOGS/Latest.log")" ]; do
+    [ -n "$(app_pid)" ] || die "the app died during startup"
+    [ -z "$(sh_ "grep -h 'MelonLoader is disabled for this launch' $LOGS/Latest-Bootstrap.log")" ] || die "the loader turned itself off"
+    [ $t -lt "$1" ] || die "no first Update after $1 s"
+    "$WAIT" 15; t=$((t + 15))
+  done
+}
+
+wait_telemetry() { # text; the mod's OnUpdate must run again
+  local before t=0; before="$(telemetry)"
+  until [ "$(telemetry)" -gt "${before:-0}" ] 2>/dev/null; do
+    [ $t -lt 180 ] || die "$1: the mod's OnUpdate stopped"
+    "$WAIT" 5; t=$((t + 5))
+  done
+  ok "$1"
+}
+
+check_mod() {
+  [ -n "$(sh_ "grep -h 'Support Module Loaded' $LOGS/Latest.log")" ] || die "no support module"
+  [ -n "$(sh_ "grep -h '1 Mod loaded' $LOGS/Latest.log")" ] || die "the example mod was not loaded"
+  ok "support module and example mod loaded"
+}
+
+launch() { sh_ "logcat -c; rm -f $LOGS/Latest.log $LOGS/Latest-Bootstrap.log; am start -n $ACTIVITY" >/dev/null; "$WAIT" 15; }
+
+stage_clean() {
+  [ -f "$APK" ] && [ -f "$MODS/PerformanceMonitorMod.dll" ] || { echo "ERROR: clean needs --apk and --mods" >&2; exit 2; }
+  sh_ "am force-stop $PKG; pm uninstall $PKG; rm -rf $DATA; mkdir -p $DATA/Mods" >/dev/null
+  "$ADB_BIN" push "$MODS/PerformanceMonitorMod.dll" "$MODS/MelonLoader.Performance.dll" "$DATA/Mods/" >/dev/null || die "push mods"
+  "$ADB_BIN" push "$APK" /data/local/tmp/scenario.apk >/dev/null || die "push APK"
+  case "$(sh_ "pm install -g /data/local/tmp/scenario.apk; rm /data/local/tmp/scenario.apk")" in *Success*) ;; *) die "install" ;; esac
+  launch; wait_update 5400; ok "clean install: first Update reached"
+  local n; n="$(sh_ "ls $LOGS/Il2CppAssemblies | grep -c '\\.dll'")"
+  [ "${n:-0}" -ge 50 ] || die "only ${n:-0} generated assemblies"; ok "$n assemblies generated"
+  check_mod; no_crash; "$WAIT" 20; shot clean
+}
+
+stage_play() {
+  local p w h; p="$(app_pid)"; [ -n "$p" ] || die "the app is not running"
+  IFS=x read -r w h < <(sh_ "wm size" | sed -n 's/.*: *//p' | tail -1)
+  shot play-before
+  # Long presses: at an emulator's frame rate a short tap can fall between two frames.
+  sh_ "input swipe $((w / 2)) $((h / 2)) $((w / 2)) $((h / 2)) 1500" >/dev/null; shot play-started
+  sh_ "for x in 3 4 5 6 7; do input swipe \$((x * $w / 10)) $((h * 3 / 4)) \$((x * $w / 10)) $((h * 3 / 4)) 500; done" >/dev/null
+  shot play-after
+  [ "$(app_pid)" = "$p" ] || die "the app died during play"
+  cmp -s "$OUT/play-before.png" "$OUT/play-started.png" && die "the screen did not change after PLAY"
+  wait_telemetry "alive after touch input, mod callbacks running"; no_crash
+}
+
+stage_resume() {
+  local p; p="$(app_pid)"; [ -n "$p" ] || die "the app is not running"
+  sh_ "input keyevent 3" >/dev/null; "$WAIT" 15; [ "$(app_pid)" = "$p" ] || die "the app died in the background"
+  sh_ "am start -n $ACTIVITY" >/dev/null; "$WAIT" 20; [ "$(app_pid)" = "$p" ] || die "the app was restarted, not resumed"
+  wait_telemetry "home and back in the same process, mod callbacks running"; no_crash; shot resume
+}
+
+stage_relaunch() {
+  sh_ "am force-stop $PKG" >/dev/null; launch; wait_update 1200
+  [ -z "$(sh_ "grep -h 'Writing assemblies' $LOGS/Latest.log")" ] || die "assemblies were generated again"
+  ok "relaunch: first Update with cached assemblies"; check_mod; no_crash; "$WAIT" 20; shot relaunch
+}
+
+[ "$("$ADB_BIN" get-state 2>/dev/null | tr -d '\r')" = device ] || { echo "ERROR: no device" >&2; exit 2; }
+case "$(sh_ "getprop ro.kernel.qemu; getprop ro.boot.qemu")" in *1*) ;; *) echo "ERROR: not an emulator; refusing" >&2; exit 2 ;; esac
+mkdir -p "$OUT"
+if [ "$STAGE" = all ]; then for STAGE in clean play resume relaunch; do "stage_$STAGE"; collect; done; else "stage_$STAGE"; collect; fi
+echo "PASS: $STAGE"
