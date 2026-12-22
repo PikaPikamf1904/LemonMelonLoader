@@ -78,6 +78,16 @@ hw.audioInput=no
 hw.audioOutput=no
 hw.camera.back=none
 hw.camera.front=none
+hw.gps=no
+hw.accelerometer=no
+hw.gyroscope=no
+hw.sensors.orientation=no
+hw.sensors.proximity=no
+hw.sensors.light=no
+hw.sensors.pressure=no
+hw.sensors.humidity=no
+hw.sensors.magnetic_field=no
+hw.sensors.temperature=no
 disk.dataPartition.size=6G
 image.sysdir.1=system-images/android-28/default/arm64-v8a/
 tag.id=default
@@ -106,6 +116,8 @@ start() {
     -gpu swiftshader_indirect -memory 4096 -cores 4 -port "$PORT" -feature -VirtioInput,-MultiDisplay,GLESDynamicVersion \
     > "$E/emulator.log" 2>&1 < /dev/null &
   echo $! > "$E/emulator.pid"; echo "started (pid $!), log $E/emulator.log"
+  # Emulation is too slow for Android's watchdog, which would restart the system again and again. Ends with the emulator.
+  setsid nohup "$ROOT/tools/device/hold-watchdog.py" "$A" "emulator-$PORT" > "$E/hold-watchdog.log" 2>&1 < /dev/null &
 }
 
 prepare() {
