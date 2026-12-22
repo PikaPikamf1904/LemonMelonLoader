@@ -1,5 +1,3 @@
-Mono throws a plain load error from Assembly.GetTypes when a base class or interface is missing; keep the types that did load.
-
 diff --git a/Harmony/Tools/AccessTools.cs b/Harmony/Tools/AccessTools.cs
 index f010ebd..fbe4366 100644
 --- a/Harmony/Tools/AccessTools.cs
