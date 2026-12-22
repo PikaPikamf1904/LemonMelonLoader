@@ -283,7 +283,17 @@ Diagnostics: `startup_monitor.rs` draws a panel (stage, elapsed time, last log l
 looper and writes `startup-status.log`. The watchdog only reads `/proc`; it never signals, suspends or attaches to
 another thread.
 
-**Emulator results** (development builds of this change; times say nothing about a tablet):
+**Final APK in the emulator** (`NeonDrop-patched-b260b8c.apk`, SHA-256 `e364c435…9a10f4`; stages of
+`tools/device/emulator-scenario.sh`):
+- Clean install, everything wiped, one launch: 72 files generated, first Update after 38:29. Model released 1125 -> 176 MB;
+  peak app memory 2083 MB (2910 MB with `66c53c7`). Support module and example mod loaded, no native crash.
+- Menu, PLAY by touch, gameplay (score 26), Game Over, restart by touch.
+- Relaunch with cached assemblies: first Update in under 3 minutes, no generation, mod callbacks logging every 5 seconds.
+- Home and back: same process, mod still logging, a new round started by touch.
+- Two handled, harmless messages remain in the log: `StreamWriter` constructor (console cleaner) and `SetAsLastSibling`, both
+  stripped from NeonDrop.
+
+**Earlier emulator results** (development builds of this change; times say nothing about a tablet):
 - Clean install, one launch: files copied, 70 interop assemblies generated on the guest in 43 minutes, Start, support module
   and example mod loaded, first Update, indicator removed. No native crash. 1138 method bodies differ from a host run, all by
   the "unbox if value type" block that MelonLoader's own `EmitObjectToPointer` Harmony patch adds (the host harness does not
@@ -294,7 +304,7 @@ another thread.
   process. The example mod's per-frame callbacks logged telemetry every 5 seconds throughout.
 - A failed stage (before the fixes): the game went on to its menu without mods instead of hanging.
 
-**Not verified:** anything on the tablet with this build, including that its black screen had one of these causes;
+**Not verified:** anything on the tablet with this APK, including that its black screen had one of these causes;
 Android 10+ storage rules; tagged pointers (Android 11+); vendor GPU drivers; multi-core timing; generation time and memory
 on hardware; 16 KB pages.
 

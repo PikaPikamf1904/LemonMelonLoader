@@ -49,7 +49,8 @@ effects of that `exit`. Fixed:
   (opt-out `--melonloader.nomonosignalchaining`).
 - The invoke detour runs PreStart/Start once and passes through instead of aborting on an unreadable name.
 
-Emulator: `tools/device/emulator-loop.sh` (install, launch, idle, tap, logs; original vs patched; refuses physical
+Emulator: `tools/device/emulator-setup.sh` (install, start, prepare) and `emulator-scenario.sh` (full end-to-end check), or
+`tools/device/emulator-loop.sh` (install, launch, idle, tap, logs; original vs patched; refuses physical
 devices). For an emulator inside the cloud container see DEVICE_TESTING.md "Emulator without KVM".
 
 ## Fourth tablet run: Harmony on .NET 10 Mono, export-thunk hooks (fixed on the host, awaiting device confirmation)
