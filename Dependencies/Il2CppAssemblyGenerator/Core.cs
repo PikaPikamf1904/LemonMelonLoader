@@ -37,10 +37,13 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         {
             Logger = LoggerInstance;
 
-            HttpClientHandler handler = new()
+            // Generation runs on Unity's thread before the first frame, and up to seven hosts are tried in turn. Without a
+            // connect timeout each unreachable one costs HttpClient's 100 s default, i.e. minutes of black screen when the
+            // network drops packets. Only connecting is limited; slow downloads still have the full time.
+            SocketsHttpHandler handler = new()
             {
-                ClientCertificateOptions = ClientCertificateOption.Manual,
-                ServerCertificateCustomValidationCallback = (_, _, _, _) => true
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true }
             };
             webClient = new(handler);
             webClient.DefaultRequestHeaders.Add("User-Agent", $"{BuildInfo.Name} v{BuildInfo.Version}");
@@ -170,12 +173,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     return false;
                 }
 
-                Logger.Error($"HttpRequestException while Downloading Pre-Generated Assemblies: {ex}");
+                Logger.Warning($"Pre-Generated Assemblies could not be downloaded, generating them here: {ex.GetBaseException().Message}");
                 return false;
             }
             catch (Exception ex)
             {
-                Logger.Error($"Exception while Downloading Pre-Generated Assemblies: {ex}");
+                Logger.Warning($"Pre-Generated Assemblies could not be downloaded, generating them here: {ex.GetBaseException().Message}");
                 return false;
             }
         }

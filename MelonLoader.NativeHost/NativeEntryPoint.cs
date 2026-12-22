@@ -9,6 +9,22 @@ namespace MelonLoader.NativeHost
     {
         internal static HostExports Exports;
 
+        private static bool _failed;
+
+        /// <summary>
+        /// Turns MelonLoader off for this launch; the remaining stages are skipped and the game continues without mods.
+        /// The process must not be ended here: Environment.Exit runs native exit() on Unity's thread, where GameActivity's
+        /// static destructor calls DeleteGlobalRef with another thread's JNIEnv. CheckJNI aborts on that and the abort
+        /// waits for the UI thread, which waits for Unity's thread, so the app stays on a black screen forever.
+        /// The Bootstrap's startup indicator recognises the last line (startup_status.rs, DISABLED_MARKER).
+        /// </summary>
+        private static void Disable(string stage, object reason)
+        {
+            _failed = true;
+            WriteLine($"[NewEntryPoint] Caught exception invoking {stage}! {reason}");
+            WriteLine("[NewEntryPoint] MelonLoader is disabled for this launch; the game continues without mods.");
+        }
+
         [UnmanagedCallersOnly]
         unsafe static void LoadStage1(HostImports* imports)
         {
@@ -45,46 +61,50 @@ namespace MelonLoader.NativeHost
                 WriteLine($"[NewEntryPoint] Initialize done in {sw.ElapsedMilliseconds} ms");
             } catch(Exception ex)
             {
-                WriteLine("[NewEntryPoint] Caught exception invoking Initialize! " + ex);
-                Thread.Sleep(5000);
-                Environment.Exit(1);
+                Disable("Initialize", ex);
             }
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] {typeof(CallConvStdcall)})]
         static void PreStart()
         {
+            if (_failed)
+                return;
+
             WriteLine("[NewEntryPoint] PreStarting (Il2Cpp assembly generation runs here).");
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                MelonLoaderInvoker.PreStart();
+                int result = MelonLoaderInvoker.PreStart();
                 WriteLine($"[NewEntryPoint] PreStart done in {sw.ElapsedMilliseconds} ms");
+                if (result != 0)
+                    Disable("PreStart", $"It returned {result}; the reason is in Latest.log.");
             } catch(Exception ex)
             {
-                WriteLine("[NewEntryPoint] Caught exception invoking PreStart! " + ex);
-                Thread.Sleep(5000);
-                Environment.Exit(1);
+                Disable("PreStart", ex);
             }
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
         static void Start()
         {
+            if (_failed)
+                return;
+
             WriteLine("[NewEntryPoint] Starting.");
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                MelonLoaderInvoker.Start();
+                int result = MelonLoaderInvoker.Start();
                 WriteLine($"[NewEntryPoint] Start done in {sw.ElapsedMilliseconds} ms");
+                if (result != 0)
+                    Disable("Start", $"It returned {result}; the reason is in Latest.log.");
             }
             catch (Exception ex)
             {
-                WriteLine("[NewEntryPoint] Caught exception invoking Start! " + ex);
-                Thread.Sleep(5000);
-                Environment.Exit(1);
+                Disable("Start", ex);
             }
         }
 

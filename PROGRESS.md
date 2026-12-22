@@ -83,12 +83,23 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
 
     New APK. Host-verified only.
 
+17. Sixth run (persistent black screen), first runs on Android itself (Android 9 arm64 emulator in the container):
+    - Generator folder added to the resolver: `Cpp2IL.Core` was never loadable on a device.
+    - NativeHost and `Assertion` no longer call `Environment.Exit`; a failed stage disables MelonLoader for the launch.
+    - Startup indicator, stall watchdog, `startup-status.log`; screen kept on while the indicator shows.
+    - Support module tolerates stripped `SetAsLastSibling` / `Scene.buildIndex`; its exceptions are logged as errors.
+    - Legacy storage permission on Android 9/10 (was a panic); atomic first-launch file copy.
+    - RemoteAPI lookup limited (10 s connect, 15 s total) instead of up to 100 s per host.
+    - Cpp2IL patch: generic method bodies read lazily, model released before interop generation (Cpp2IL runs on its own thread).
+    - New test `Runtime/tests/assembly-generation` (host Mono, NeonDrop).
+    - `emulator-loop.sh` requires the first Update; an app hanging on a black screen no longer passes.
+
 ## Open blockers
 
-- The .NET 10 runtime starts Mono on the tablet (run 3); everything after `apply_mono_patches` is unconfirmed on a device, and the
+- On the tablet, everything after managed Initialize is unconfirmed (it works in the emulator), and the
   installer (separate repo) still ships the 4 KB-aligned .NET 8.0.6 bundle.
 - Capstone: optional Android 4.0.2 build available (ARMv7 or CPP2IL_LEGACY_ARM64 only); never loaded on a device.
 - Device-run scripts are only tested against a fake adb.
-- Authorized fixture chosen (NeonDrop, MIT) but not patched or run; no Android device or emulator is available in this container.
+- NeonDrop runs patched in a software-emulated Android 9 guest only; the tablet run of this build is pending.
 - Preload project does not build on Linux (ResGen); not needed for Android.
 - No device: frame timing, thermal and Unity 6 behaviour are untested on hardware.

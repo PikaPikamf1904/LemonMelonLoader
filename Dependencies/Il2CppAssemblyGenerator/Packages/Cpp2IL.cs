@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Threading;
+using System.Runtime.ExceptionServices;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -72,7 +74,23 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 ProcessingLayersToRun = [ProcessingLayerRegistry.GetById("attributeinjector")],
             };
 
-            return RunCpp2IL(result);
+            // On its own thread: Mono scans stacks conservatively, so leftovers of this work on Unity's stack would keep the
+            // whole model (over 1 GB) alive while Il2CppInterop builds its own. The stack goes away with the thread.
+            bool success = false;
+            ExceptionDispatchInfo error = null;
+            var worker = new Thread(() =>
+            {
+                try { success = RunCpp2IL(result); }
+                catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
+            }, 64 << 20) { Name = "ML-Cpp2IL" };
+            worker.Start();
+            worker.Join();
+            error?.Throw();
+
+            long before = GC.GetTotalMemory(false);
+            GC.Collect();
+            Core.Logger.Msg($"Released the Cpp2IL model: managed memory {before >> 20} MB -> {GC.GetTotalMemory(false) >> 20} MB");
+            return success;
         }
 
         // mostly copied from https://github.com/SamboyCoding/Cpp2IL/blob/development/Cpp2IL/Program.cs
@@ -114,6 +132,10 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
 
             Cpp2IlPluginManager.CallOnFinish();
 
+            // The dump is on disk now. Drop the model before Il2CppInterop builds its own: Android kills apps that use
+            // too much memory. Execute collects it once this thread has ended.
+            Cpp2IlApi.ResetInternalState();
+
             File.Delete(runtimeArgs.PathToMetadata); // because we extracted it from the apk's assets folder; only purpose was this
 
             Core.Logger.Msg($"Done. Total execution time: {(DateTime.Now - executionStart).TotalMilliseconds}ms");
@@ -138,7 +160,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 catch (Exception e)
                 {
                     Logger.ErrorNewline($"Processing layer {processingLayer.Id} threw an exception: {e}");
-                    Environment.Exit(1);
+                    throw; // stops MelonLoader for this launch; exiting here would hang the app (see Assertion.cs)
                 }
 #endif
 

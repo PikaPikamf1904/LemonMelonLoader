@@ -12,7 +12,9 @@
 
 `External/patches/MonoMod/0001-net9-mono-reflection-emit.patch` and `External/patches/HarmonyX/0001-net9-runtime-local-builder.patch`
 are applied on top of those commits by `tools/apply-submodule-patches.sh` (run by `tools/build.sh`); see
-ANDROID_VALIDATION.md "Fourth tablet run".
+ANDROID_VALIDATION.md "Fourth tablet run". `External/patches/Cpp2IL/0001-lazy-generic-method-bodies-and-full-reset.patch`
+reads concrete generic method bodies on first use (building the model on host Mono: 18.5 s to 1.5 s for NeonDrop) and makes
+`ResetInternalState` release the model; the generated assemblies are semantically identical (all 70 compared).
 
 Previously buildable set, kept for reference: Il2CppInterop `631db44` + Cpp2IL `3eb40ca` + AsmResolver beta.2 (no v39, no Unity 6.4 fix).
 

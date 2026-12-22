@@ -41,7 +41,16 @@ pub fn ensure_perms(env: &mut JNIEnv) -> bool {
         env.exception_clear().unwrap();
     } */
 
-    if ensure_perms_with_package_name(env, &current_activity_obj) {
+    // Environment.isExternalStorageManager exists from Android 11 (API 30); calling it on an older version throws.
+    let granted = if sdk_int(env) < 30 {
+        ensure_legacy_storage_permission(env, &current_activity_obj).unwrap_or_else(|e| {
+            direct_log(&format!("Requesting storage permission failed: {e}"));
+            false
+        })
+    } else {
+        ensure_perms_with_package_name(env, &current_activity_obj)
+    };
+    if granted {
         return true;
     }
 
@@ -52,6 +61,44 @@ pub fn ensure_perms(env: &mut JNIEnv) -> bool {
     }
 
     false
+}
+
+fn sdk_int(env: &mut JNIEnv) -> i32 {
+    env.find_class("android/os/Build$VERSION")
+        .and_then(|class| env.get_static_field(class, "SDK_INT", "I"))
+        .and_then(|value| value.i())
+        .expect("Failed to read Build.VERSION.SDK_INT")
+}
+
+/// Android 10 and older: WRITE_EXTERNAL_STORAGE is a normal runtime permission. The system shows the request in its own
+/// process, so polling for the answer here works although this blocks the UI thread, like the Android 11+ path.
+fn ensure_legacy_storage_permission(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<bool> {
+    const WAIT_SECONDS: u32 = 15;
+    let permission = env.new_string("android.permission.WRITE_EXTERNAL_STORAGE")?;
+    let granted = |env: &mut JNIEnv| -> jni::errors::Result<bool> {
+        let state = env
+            .call_method(activity, "checkSelfPermission", "(Ljava/lang/String;)I", &[JValueGen::from(&permission)])?
+            .i()?;
+        Ok(state == 0)
+    };
+    if granted(env)? {
+        return Ok(true);
+    }
+
+    let permissions = env.new_object_array(1, "java/lang/String", &permission)?;
+    env.call_method(
+        activity,
+        "requestPermissions",
+        "([Ljava/lang/String;I)V",
+        &[JValueGen::from(&permissions), JValueGen::Int(0)],
+    )?;
+    for _ in 0..WAIT_SECONDS {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if granted(env)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn ensure_perms_with_package_name(env: &mut JNIEnv, current_activity_obj: &JObject) -> bool {

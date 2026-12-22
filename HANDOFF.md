@@ -18,6 +18,19 @@ framework folder lacked `Microsoft.NETCore.App.deps.json` (see ANDROID_VALIDATIO
 guarded by `tools/check-framework-layout.py`; startup now writes host diagnostics and `hostfxr-trace.log`.
 Later startup stages are untested; send `Latest-Bootstrap.log` + `hostfxr-trace.log` after the next run.
 
+## Sixth run: persistent black screen (reproduced and fixed in an Android 9 emulator, awaiting tablet confirmation)
+
+First end-to-end runs on Android (emulator in the container; see ANDROID_VALIDATION.md "Sixth run" for evidence and
+limits). Startup now completes: PreStart, Start, support module, mod, first Update, menu, touch, gameplay.
+- **Black screen cause:** the generator could not load `Cpp2IL.Core.dll` (its folder was not a resolver search
+  directory, and Mono does not probe it). NativeHost then called `Environment.Exit(1)` on Unity's thread, where
+  GameActivity's static destructor aborts under CheckJNI and the process hangs. The folder is now searched, and a failed
+  stage turns MelonLoader off for the launch instead of exiting; the game continues without mods.
+- `Transform.SetAsLastSibling` and `Scene.buildIndex` are stripped from NeonDrop; the support module now tolerates that.
+- Startup indicator, watchdog and `startup-status.log` (`startup_monitor.rs`, `startup_status.rs`).
+- Generation is faster and peaks lower (`External/patches/Cpp2IL/0001`), with unchanged output.
+- Open: Mono signal-patch review findings, real-device timing and memory, Android 10+ behaviour, tagged pointers.
+
 ## Fifth run: the "touch crash" (root cause found on the host, awaiting device confirmation)
 
 The run 4 fixes are confirmed (no HarmonyException; thunk redirect and first invoke logged). The app then died before
@@ -32,7 +45,7 @@ effects of that `exit`. Fixed:
 - The invoke detour runs PreStart/Start once and passes through instead of aborting on an unreadable name.
 
 Emulator: `tools/device/emulator-loop.sh` (install, launch, idle, tap, logs; original vs patched; refuses physical
-devices). The cloud container has no adb or linked computer, so it has not been run.
+devices). For an emulator inside the cloud container see DEVICE_TESTING.md "Emulator without KVM".
 
 ## Fourth tablet run: Harmony on .NET 10 Mono, export-thunk hooks (fixed on the host, awaiting device confirmation)
 

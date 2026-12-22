@@ -102,6 +102,7 @@ pub fn log_console_file(level: LogLevel, message: &str) -> Result<(), LogError> 
         LogLevel::Error => {
             //[19:11:50.321] [ERROR] message
             let log_string = format!("[{}] [ERROR] {}", timestamp(), message);
+            crate::utils::startup_monitor::line(&log_string);
             crate::log_console!(level, "{}", message.color(constants::RED));
             write(&log_string).map_err(|_| LogError::FailedToWriteToLog)?;
         }
@@ -134,6 +135,7 @@ fn timestamp() -> String {
 
 pub unsafe fn log_console_interop(input: *const c_char) {
     let input = std::ffi::CStr::from_ptr(input).to_string_lossy();
+    crate::utils::startup_monitor::line(&input);
     crate::log_console!(LogLevel::Info, "{}", input);
 }
 

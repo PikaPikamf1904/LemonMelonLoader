@@ -15,6 +15,11 @@ namespace MelonLoader.InternalUtils
 
         internal static bool Run()
         {
+            // Cpp2IL and its libraries exist only in the generator's own folder, and Mono does not probe the folder of
+            // the assembly that references them. Lowest priority: anything that also exists in net8 must come from
+            // there, so that MelonLoader and the generator share one copy.
+            Resolver.MelonAssemblyResolver.AddSearchDirectory(Path.GetDirectoryName(moduleInfo.fullPath), 1);
+
             var module = MelonModule.Load(moduleInfo);
             if (module == null)
                 return true;

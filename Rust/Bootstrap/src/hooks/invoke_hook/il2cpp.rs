@@ -79,7 +79,7 @@ fn detour_inner(
         crate::utils::crash_capture::checkpoint("Start: loading mods and the support module");
         base_assembly::start()?;
         #[cfg(target_os = "android")]
-        crate::utils::crash_capture::checkpoint("Start returned; MelonLoader is running");
+        crate::utils::crash_capture::checkpoint("Start returned; waiting for the first Update");
     }
 
     Ok(result)

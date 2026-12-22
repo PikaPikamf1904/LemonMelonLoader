@@ -1,6 +1,8 @@
 # Android packaging and runtime validation
 
-Status: **packaging verified on the host; every on-device check is PENDING.** No Android device, emulator or Unity
+Status: **packaging verified on the host; the sixth run was also executed in a software-emulated Android 9 arm64 guest
+(see "Sixth run"); every check on a physical device since the fifth tablet run is PENDING.** Except where a section
+says otherwise, the text below describes host checks only. No Android device or Unity
 editor exists in the build container. Nothing below was run on Android, and the signal-handler results are from a
 host-side model, not the real runtime.
 
@@ -259,6 +261,42 @@ Fixes:
 device or an arm64 emulator, `tools/device/emulator-loop.sh`); signal chaining on Android/ART's libsigchain (host
 x64 only).
 
+### Sixth run (checkpoint f8b0b2f): persistent black screen
+
+The tablet report came without logs, so the tablet's own stop point is unknown. The causes below were reproduced by
+running the APK in an Android 9 (API 28) arm64 emulator with software CPU and GPU emulation (one virtual CPU).
+
+| Finding | Effect | Fix |
+|---|---|---|
+| `Cpp2IL.Core` not found when PreStart loads the generator. Its folder was not a resolver search directory, and Mono does not probe the folder of the referencing assembly | Assembly generation could never start on a device | `Il2CppAssemblyGenerator.Run` adds the folder with the lowest priority |
+| After any failed stage NativeHost called `Environment.Exit(1)` on Unity's thread. `exit` runs libgame's static destructor there with the UI thread's JNIEnv, CheckJNI aborts, and the abort waits for the UI thread | Any loader error became a permanent black screen | A failed stage logs the exception and disables MelonLoader for this launch; the game goes on without mods |
+| `Transform.SetAsLastSibling` and `Scene.buildIndex` are stripped from NeonDrop. Mono reports the missing method while compiling the caller | "No Support Module Loaded", so no Update and no mod callbacks | Both calls isolated with fallbacks (build index -1) |
+| Unity runs its loop only with window focus | A dialog or permission screen in front holds startup before `Internal_ActiveSceneChanged`; it resumes when that is closed | The indicator says so |
+| Screen timeout during generation stops the activity while Unity's thread is busy; the UI thread then blocks in `surfaceDestroyed` | App looks frozen | Screen kept on while the indicator shows |
+| Storage permission on Android 9/10 used the Android 11 screen and panicked | No start below API 30 | Legacy permission request |
+| Web lookups had no total limit | Up to 100 s of extra waiting per host | 10 s connect, 15 s total |
+| Cpp2IL ran on Unity's thread. Mono scans stacks conservatively, so leftovers there kept the whole model alive | Peak 2831 MB in the emulator (Android may kill the app) | Cpp2IL runs on its own thread, collected when it ends |
+| Generic method bodies were all copied up front | Generation slow and memory-heavy | `External/patches/Cpp2IL/0001`; output semantically identical (70 of 70 assemblies) |
+
+Diagnostics: `startup_monitor.rs` draws a panel (stage, elapsed time, last log line, last error) from the UI thread's
+looper and writes `startup-status.log`. The watchdog only reads `/proc`; it never signals, suspends or attaches to
+another thread.
+
+**Emulator results** (development builds of this change; times say nothing about a tablet):
+- Clean install, one launch: files copied, 70 interop assemblies generated on the guest in 43 minutes, Start, support module
+  and example mod loaded, first Update, indicator removed. No native crash. 1138 method bodies differ from a host run, all by
+  the "unbox if value type" block that MelonLoader's own `EmitObjectToPointer` Harmony patch adds (the host harness does not
+  load that patch), so that patch works on Android. Otherwise only cache positions and the numbering of the anonymous
+  `$BurstDirectCallInitializer` classes differ.
+- Launch with cached assemblies: first Update after 3:43.
+- Main menu rendered, PLAY pressed by touch, gameplay with score, Game Over screen, home button and return, all in one
+  process. The example mod's per-frame callbacks logged telemetry every 5 seconds throughout.
+- A failed stage (before the fixes): the game went on to its menu without mods instead of hanging.
+
+**Not verified:** anything on the tablet with this build, including that its black screen had one of these causes;
+Android 10+ storage rules; tagged pointers (Android 11+); vendor GPU drivers; multi-core timing; generation time and memory
+on hardware; 16 KB pages.
+
 ## 2. Test fixture
 
 `tools/fixtures/fetch-fixture.sh` downloads **NeonDrop v1.0.0** (MIT licence, verified from the repository's LICENSE
@@ -286,7 +324,7 @@ library crashed NeonDrop (fifth run, above). Output:
 byte-identical to the verified package, and that every game native library except `libmain.so` is byte-identical to the
 original APK. The installer also adds storage and microphone permissions and
 `requestLegacyExternalStorage`. Libraries inside the APK are deflated, which works because `extractNativeLibs=true`.
-Static checks only: **not installed or run anywhere yet.**
+These are static checks. For runs in the emulator see "Sixth run".
 
 ## 3. Device testing
 

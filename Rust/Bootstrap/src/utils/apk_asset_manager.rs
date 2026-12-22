@@ -116,13 +116,14 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
         filename_cstr.as_ptr(),
         ndk_sys::AASSET_MODE_UNKNOWN as i32,
     );
-    if std::path::Path::new(&full_path).exists() {
-        fs::remove_file(&full_path).unwrap();
-    }
-    let mut output_stream = fs::File::create(full_path).unwrap();
+    // Written under another name and renamed when complete: files newer than the patch date are never copied again, so
+    // a copy cut short (the user closes the app during the long first launch) would leave a truncated file for good.
+    crate::utils::startup_monitor::line(filename);
+    let partial_path = format!("{full_path}.partial");
+    let mut output_stream = fs::File::create(&partial_path).unwrap();
 
-    const BUFFER_SIZE: usize = 1024;
-    let mut buffer = [0u8; BUFFER_SIZE];
+    const BUFFER_SIZE: usize = 256 * 1024;
+    let mut buffer = vec![0u8; BUFFER_SIZE];
 
     loop {
         let bytes_read = ndk_sys::AAsset_read(
@@ -142,6 +143,8 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
     ndk_sys::AAsset_close(asset);
 
     output_stream.flush().unwrap();
+    drop(output_stream);
+    fs::rename(&partial_path, &full_path).unwrap();
 }
 
 fn create_directory(path: &str) -> bool {

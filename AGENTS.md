@@ -17,7 +17,9 @@ version; HANDOFF.md has current state and next steps.
 - Cpp2IL is compiled into the on-device generator, so its commit decides supported IL2CPP metadata versions.
 - `MelonLoader/Fixes/Il2CppInteropFixes.cs` patches Il2CppInterop internals **by name**. After bumping Il2CppInterop,
   run the tests: `Il2CppInteropPatchTargetTests` fail if a target moved.
-- No Android device or Unity editor is available in the cloud container. Do not claim device results.
+- No Android device or Unity editor is available in the cloud container. A software-emulated Android 9 arm64 guest can
+  run there (DEVICE_TESTING.md, "Emulator without KVM"). Never report emulator results as device results.
+- Never end the process from managed code during startup (`Environment.Exit`): GameActivity hangs on a black screen.
 - 16 KB page size: check any `.so` with `tools/verify-android-elf.sh`. The .NET 8 runtime fails it (known blocker).
 
 ## Conventions

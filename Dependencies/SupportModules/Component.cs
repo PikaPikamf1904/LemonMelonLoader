@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 #if SM_Il2Cpp
@@ -11,6 +12,7 @@ namespace MelonLoader.Support
     internal class SM_Component : MonoBehaviour
     {
         private bool isQuitting;
+        private static bool firstUpdateReported;
         private Transform cachedTransform;
 #if SM_Il2Cpp
         private IntPtr cachedTransformPtr;
@@ -74,6 +76,12 @@ namespace MelonLoader.Support
             MelonLogger.Warning("Melon Events might run before some MonoBehaviour Events");
         }
 
+        // Games built with code stripping may not have this method. The missing method is reported when the method that
+        // calls it is compiled, so the call must not be inside SiblingFix, or SiblingFix itself (and Update) would fail.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetAsLastSiblingGenerated(Transform transform)
+            => transform.SetAsLastSibling();
+
         private void SiblingFix()
         {
             if (hadError)
@@ -88,7 +96,7 @@ namespace MelonLoader.Support
 
                 if (useGeneratedAssembly)
                 {
-                    cachedTransform.SetAsLastSibling();
+                    SetAsLastSiblingGenerated(cachedTransform);
                     return;
                 }
 
@@ -144,6 +152,14 @@ namespace MelonLoader.Support
 
             isQuitting = false;
             SiblingFix();
+
+            if (!firstUpdateReported)
+            {
+                // The Android bootstrap's startup indicator and watchdog finish on this line
+                // (startup_status.rs, FIRST_UPDATE_MARKER).
+                firstUpdateReported = true;
+                MelonLogger.Msg("[Startup] first Update reached");
+            }
 
             SceneHandler.OnUpdate();
             Main.Interface.Update();

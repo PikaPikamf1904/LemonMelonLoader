@@ -19,6 +19,7 @@ make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh
 Runtime/tests/signal-chaining/run.sh
+Runtime/tests/assembly-generation/run.sh
 dotnet test Performance/MelonLoader.Performance.Tests -c Release -p:SolutionDir="$ROOT/"
 dotnet build Performance/Benchmarks/LemonBench -c Release -p:SolutionDir="$ROOT/"
 BENCH=Performance/Benchmarks/LemonBench/bin/Release/net8.0/LemonBench

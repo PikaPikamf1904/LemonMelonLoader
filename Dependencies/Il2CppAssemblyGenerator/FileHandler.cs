@@ -29,7 +29,8 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             try { Core.webClient.DownloadFile(url, destination); }
             catch (Exception ex)
             {
-                Core.Logger.Error(ex.ToString());
+                Core.Logger.Warning($"Download failed: {ex.GetBaseException().Message}");
+                MelonDebug.Msg(ex.ToString());
 
                 if (File.Exists(destination))
                     File.Delete(destination);

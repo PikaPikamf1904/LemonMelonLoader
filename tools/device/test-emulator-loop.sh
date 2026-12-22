@@ -20,6 +20,7 @@ case "$1" in
       getprop) case "$2" in ro.kernel.qemu) echo "$FAKE_QEMU" ;; ro.product.cpu.abilist) echo arm64-v8a ;; *) echo 34 ;; esac ;;
       pidof) if [ -f "$FAKE_STATE/installed" ] && [ ! -f "$FAKE_STATE/dead" ]; then echo 4242; fi ;;
       input) [ -n "${FAKE_DIE_ON_TAP:-}" ] && grep -q patched "$FAKE_LOG" && touch "$FAKE_STATE/dead"; true ;;
+      grep) [ -z "${FAKE_HANG:-}" ] && case "$*" in *"first Update"*) echo "[Startup] first Update reached" ;; esac; true ;;
       wm) echo "Physical size: 1080x2400" ;;
       *) true ;;
     esac ;;
@@ -42,10 +43,14 @@ out="$(run "$LOOP" --apk "$T/patched.apk" --out "$T/o0" 2>&1)"; rc=$?
   && ok "original and patched both survive" || bad "alive rc=$rc $out"
 grep -q "Unable to find method" "$T/o2/summary.txt" && grep -q "last checkpoint" "$T/o2/summary.txt" \
   && ok "summary carries first-failure markers and checkpoints" || bad "summary: $(cat "$T/o2/summary.txt")"
-[ "$(grep -c '^install' "$T/log")" = 2 ] && [ "$(grep -c 'input tap' "$T/log")" = 4 ] && ok "installs each variant, taps N times" || bad "calls: $(cat "$T/log")"
+[ "$(grep -c '^install' "$T/log")" = 2 ] && [ "$(grep -c 'input swipe .* 1000$' "$T/log")" = 4 ] && ok "installs each variant, taps N times" || bad "calls: $(cat "$T/log")"
 
 : > "$T/log"; rm -f "$T/st/"*; out="$(FAKE_QEMU=1 FAKE_DIE_ON_TAP=1 run "$LOOP" --apk "$T/patched.apk" --out "$T/o3" --idle 1 --taps 1 --settle 1 --yes-install-on-emulator 2>&1)"; rc=$?
 [ $rc = 1 ] && grep -q "after_input=dead" "$T/o3/patched/alive.txt" && ok "death after input is reported (exit 1)" || bad "dead rc=$rc $out"
+
+: > "$T/log"; rm -f "$T/st/"*; out="$(FAKE_QEMU=1 FAKE_HANG=1 run "$LOOP" --apk "$T/patched.apk" --out "$T/o4" --startup-timeout 30 --idle 1 --taps 1 --settle 1 --yes-install-on-emulator 2>&1)"; rc=$?
+[ $rc = 1 ] && grep -q "startup=timeout" "$T/o4/patched/alive.txt" && grep -q "after_input=alive" "$T/o4/patched/alive.txt" \
+  && ok "an app that hangs in startup but stays alive fails (exit 1)" || bad "hang rc=$rc $out"
 
 rc=0; run "$LOOP" --apk "$T/nope.apk" >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] && ok "missing APK exits 2" || bad "missing rc=$rc"
 echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]

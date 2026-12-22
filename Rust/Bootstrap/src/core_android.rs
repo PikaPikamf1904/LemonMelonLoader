@@ -82,6 +82,8 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _: *mut c_void) -> jint {
         log!("[CrashReport] disabled by {}", crate::utils::crash_format::NO_CRASH_REPORT_ARG);
     }
 
+    crate::utils::startup_monitor::start(&env, &paths::BASE_DIR.clone().join("MelonLoader"), melonloader_get_unity_player_class());
+    crate::utils::crash_capture::checkpoint("Copying MelonLoader and .NET files (first launch)");
     let lemon_patch_date = get_apk_modification_date(&mut env).unwrap();
     copy_melonloader_data(&mut env, lemon_patch_date).unwrap();
 
@@ -109,6 +111,7 @@ pub extern "C" fn melonloader_print_string(input: *const c_char) {
         // Start) through here before MelonLogger exists; keep them in Latest-Bootstrap.log too, so they can be read
         // on the tablet without adb.
         let text = std::ffi::CStr::from_ptr(input).to_string_lossy();
+        crate::utils::startup_monitor::line(&text);
         crate::logging::logger::log_file_only(&format!("[NativeHost] {text}"));
     }
 }

@@ -56,14 +56,26 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             Core.Logger.Msg($"RemoteAPI.MappingFileSHA512 = {(string.IsNullOrEmpty(Info.MappingFileSHA512) ? "null" : Info.MappingFileSHA512)}");
         }
 
+        private static readonly TimeSpan ContactTimeLimit = TimeSpan.FromSeconds(15);
+
         private static void ContactHosts()
         {
             if ((HostList == null) || (HostList.Count <= 0))
                 return;
+
+            // This runs on Unity's thread on every launch, so the game shows nothing until it returns. The answer is
+            // optional (404 is the usual one); without a usable network, stop after about two host timeouts.
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             foreach (HostInfo info in HostList)
             {
                 if (string.IsNullOrEmpty(info.URL) || (info.Func == null))
                     continue;
+
+                if (elapsed.Elapsed > ContactTimeLimit)
+                {
+                    Core.Logger.Warning($"No RemoteAPI host answered within {ContactTimeLimit.TotalSeconds:F0} s; continuing without it.");
+                    break;
+                }
 
                 MelonDebug.Msg($"ContactURL = {info.URL}");
 
@@ -78,7 +90,8 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                 {
                     if (ex is not HttpRequestException {StatusCode: {}} hre)
                     {
-                        Core.Logger.Error($"Exception while Contacting RemoteAPI Host ({info.URL}): {ex}");
+                        Core.Logger.Warning($"RemoteAPI Host is not reachable ({info.URL}): {ex.GetBaseException().Message}");
+                        MelonDebug.Msg(ex.ToString());
                         continue;
                     }
 

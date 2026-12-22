@@ -42,6 +42,7 @@ static CHECKPOINT_LEN: AtomicUsize = AtomicUsize::new(0);
 pub fn checkpoint(name: &'static str) {
     CHECKPOINT_LEN.store(name.len(), Ordering::SeqCst);
     CHECKPOINT_PTR.store(name.as_ptr() as *mut u8, Ordering::SeqCst);
+    super::startup_monitor::stage(name);
     log!("[Checkpoint] {name}");
 }
 

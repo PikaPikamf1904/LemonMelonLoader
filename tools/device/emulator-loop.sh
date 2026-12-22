@@ -4,7 +4,7 @@
 #
 # Usage:
 #   tools/device/emulator-loop.sh --apk Output/NeonDrop-patched.apk [--original .build/apk/fixture/NeonDrop.apk]
-#       [-s SERIAL] [--package-id com.mycompany.neondrop] [--idle 45] [--taps 6] [--settle 15] [--out DIR]
+#       [-s SERIAL] [--package-id com.mycompany.neondrop] [--startup-timeout 3600] [--idle 45] [--taps 6] [--settle 15] [--out DIR]
 #       --yes-install-on-emulator
 #
 # Without --yes-install-on-emulator it only prints the plan. It refuses a physical device: the target must report
@@ -14,21 +14,24 @@
 # Only use authorized applications (the MIT NeonDrop fixture). All adb calls go through ${ADB:-adb}.
 #
 # Output (per variant: original/, patched/): logcat.txt, exit-info.txt, alive.txt, and for the patched variant the
-# loader's MelonLoader/*.log files. summary.txt compares the two. Exit: 0 = patched survived idle and input,
-# 1 = patched died, 2 = usage/precondition error.
+# loader's MelonLoader/*.log files; screen-idle.png and screen-input.png for both. summary.txt compares the two.
+# The patched variant must also log "first Update reached" within --startup-timeout seconds: an app that hangs on a
+# black screen stays alive, so being alive is not enough. Exit: 0 = patched finished startup and survived idle and
+# input, 1 = it did not, 2 = usage/precondition error.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ADB_BIN="${ADB:-adb}"
-APK=""; ORIG=""; SERIAL=""; PKG="com.mycompany.neondrop"; IDLE=45; TAPS=6; SETTLE=15; OUT=""; YES=0
+APK=""; ORIG=""; SERIAL=""; PKG="com.mycompany.neondrop"; IDLE=45; STARTUP=3600; TAPS=6; SETTLE=15; OUT=""; YES=0
 SLEEP_BIN="${EMULATOR_LOOP_SLEEP:-sleep}"
 
-usage() { sed -n 2,20p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n 2,23p "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --apk) APK="${2:-}"; shift 2 ;;
     --original) ORIG="${2:-}"; shift 2 ;;
     -s) SERIAL="${2:-}"; shift 2 ;;
     --package-id) PKG="${2:-}"; shift 2 ;;
+    --startup-timeout) STARTUP="${2:-}"; shift 2 ;;
     --idle) IDLE="${2:-}"; shift 2 ;;
     --taps) TAPS="${2:-}"; shift 2 ;;
     --settle) SETTLE="${2:-}"; shift 2 ;;
@@ -41,7 +44,7 @@ done
 [ -n "$APK" ] || usage
 [ -f "$APK" ] || { echo "ERROR: no APK at $APK" >&2; exit 2; }
 [ -z "$ORIG" ] || [ -f "$ORIG" ] || { echo "ERROR: no original APK at $ORIG" >&2; exit 2; }
-for n in "$IDLE" "$TAPS" "$SETTLE"; do case "$n" in ''|*[!0-9]*) echo "ERROR: --idle/--taps/--settle take integers" >&2; exit 2 ;; esac; done
+for n in "$IDLE" "$TAPS" "$SETTLE" "$STARTUP"; do case "$n" in ''|*[!0-9]*) echo "ERROR: --startup-timeout/--idle/--taps/--settle take integers" >&2; exit 2 ;; esac; done
 OUT="${OUT:-emulator-run-$(date +%Y%m%d-%H%M%S)}"
 
 ADB_ARGS=(); [ -n "$SERIAL" ] && ADB_ARGS=(-s "$SERIAL")
@@ -53,7 +56,7 @@ VARIANTS=(); [ -n "$ORIG" ] && VARIANTS+=("original:$ORIG"); VARIANTS+=("patched
 if [ "$YES" != 1 ]; then
   echo "# Plan (dry run; add --yes-install-on-emulator to execute on an Android emulator)"
   for v in "${VARIANTS[@]}"; do
-    echo "# $v: uninstall $PKG, install, grant storage, launch, idle ${IDLE}s, tap ${TAPS}x, settle ${SETTLE}s, collect logs"
+    echo "# $v: uninstall $PKG, install, grant storage, launch, wait for the first Update (patched, up to ${STARTUP}s), idle ${IDLE}s, tap ${TAPS}x, settle ${SETTLE}s, collect logs"
   done
   echo "# output: $OUT/"
   exit 0
@@ -74,10 +77,22 @@ mkdir -p "$OUT"
 { echo "serial=${SERIAL:-default}"; echo "abilist=$abi"; echo "sdk=$(sh_call getprop ro.build.version.sdk)";
   echo "page_size=$(sh_call getconf PAGE_SIZE)"; echo "fingerprint=$(sh_call getprop ro.build.fingerprint)"; } > "$OUT/device.txt"
 
+# Prints reached | failed | died | timeout.
+wait_startup() {
+  local waited=0 logs="/sdcard/MelonLoader/$PKG/MelonLoader"
+  while :; do
+    if [ -n "$(sh_call grep -h -m1 "'first Update reached'" "$logs/Latest.log" "$logs/Latest-Bootstrap.log")" ]; then echo reached; return; fi
+    if [ -n "$(sh_call grep -h -m1 "'MelonLoader is disabled for this launch'" "$logs/Latest-Bootstrap.log")" ]; then echo failed; return; fi
+    alive || { echo died; return; }
+    [ "$waited" -lt "$STARTUP" ] || { echo timeout; return; }
+    "$SLEEP_BIN" 10; waited=$((waited + 10))
+  done
+}
+
 alive() { [ -n "$(sh_call pidof "$PKG")" ]; }
 
 run_variant() { # label apk
-  local label="$1" apk="$2" d="$OUT/$1" w h i pid
+  local label="$1" apk="$2" d="$OUT/$1" w h i x y pid
   mkdir -p "$d"; : > "$d/alive.txt"
   echo "== $label: $apk"
   adb_call uninstall "$PKG" >/dev/null 2>&1 || true
@@ -88,22 +103,29 @@ run_variant() { # label apk
   sh_call pm grant "$PKG" android.permission.WRITE_EXTERNAL_STORAGE >/dev/null
   sh_call appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow >/dev/null
   adb_call logcat -c >/dev/null 2>&1 || true
+  # Logs of an earlier run would satisfy the startup check.
+  [ "$label" = patched ] && sh_call rm -f "/sdcard/MelonLoader/$PKG/MelonLoader/Latest.log" "/sdcard/MelonLoader/$PKG/MelonLoader/Latest-Bootstrap.log" >/dev/null
   sh_call monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
   "$SLEEP_BIN" 3; pid="$(sh_call pidof "$PKG")"; echo "launch_pid=${pid:-none}" >> "$d/alive.txt"
+  [ "$label" = patched ] && echo "startup=$(wait_startup)" >> "$d/alive.txt"
   "$SLEEP_BIN" "$IDLE"
+  adb_call exec-out screencap -p > "$d/screen-idle.png" 2>/dev/null || true
   if alive; then echo "after_idle=alive" >> "$d/alive.txt"; else echo "after_idle=dead" >> "$d/alive.txt"; fi
   read -r w h < <(sh_call wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)
   w="${w:-1080}"; h="${h:-1920}"
   for ((i = 0; i < TAPS; i++)); do
-    sh_call input tap $((w / 2)) $((h / 2 + (i % 3 - 1) * h / 6)) >/dev/null; "$SLEEP_BIN" 1
+    # A long press: a tap shorter than one frame can be lost at an emulator's frame rate.
+    x=$((w / 2)); y=$((h / 2 + (i % 3 - 1) * h / 6))
+    sh_call input swipe $x $y $x $y 1000 >/dev/null; "$SLEEP_BIN" 1
   done
   sh_call input swipe $((w / 4)) $((h / 2)) $((3 * w / 4)) $((h / 2)) 200 >/dev/null
   "$SLEEP_BIN" "$SETTLE"
+  adb_call exec-out screencap -p > "$d/screen-input.png" 2>/dev/null || true
   if alive; then echo "after_input=alive" >> "$d/alive.txt"; else echo "after_input=dead" >> "$d/alive.txt"; fi
   adb_call logcat -d -v threadtime > "$d/logcat.txt" 2>/dev/null || true
   sh_call dumpsys activity exit-info "$PKG" > "$d/exit-info.txt"
   if [ "$label" = patched ]; then
-    for f in Latest-Bootstrap.log Latest.log native-crash.log previous-exit-info.txt previous-logcat.txt hostfxr-trace.log; do
+    for f in Latest-Bootstrap.log Latest.log startup-status.log native-crash.log previous-exit-info.txt previous-logcat.txt hostfxr-trace.log; do
       adb_call pull "/sdcard/MelonLoader/$PKG/MelonLoader/$f" "$d/$f" >/dev/null 2>&1 || true
     done
   fi
@@ -129,5 +151,5 @@ if [ -f "$OUT/patched/logcat.txt" ] && [ -f "$SCRIPT_DIR/analyze-log.py" ]; then
   python3 "$SCRIPT_DIR/analyze-log.py" "${A[@]}" >> "$OUT/summary.txt" 2>&1 || true
 fi
 cat "$OUT/summary.txt"
-grep -q '^after_input=alive' "$OUT/patched/alive.txt" && grep -q '^after_idle=alive' "$OUT/patched/alive.txt" && exit 0
+grep -q '^startup=reached' "$OUT/patched/alive.txt" && grep -q '^after_input=alive' "$OUT/patched/alive.txt" && grep -q '^after_idle=alive' "$OUT/patched/alive.txt" && exit 0
 exit 1

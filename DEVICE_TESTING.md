@@ -19,16 +19,19 @@ host only.**
 3. The app asks for storage and microphone permissions (the installer adds them). Grant them. The loader writes to
    `/sdcard/MelonLoader/`, so also open Settings, Apps, NeonDrop, Permissions and allow **All files access** if it is offered.
 4. Launch NeonDrop. The first start copies about 100 MB of loader files and then **generates the Il2Cpp interop
-   assemblies**, with the screen staying black the whole time. On a desktop PC generation takes about 35 seconds; on a
-   tablet expect several minutes. Wait at least 10 minutes before deciding it hangs; `Latest-Bootstrap.log` shows
-   `[Checkpoint] PreStart: Il2Cpp assembly generation ...` while it runs, and `Latest.log` shows the generator's progress.
-   Later starts skip generation and are quick. Play for a minute, then close the app.
+   assemblies**. A text panel in the middle of the screen shows the stage, the elapsed time, the generator's current
+   step and the last error. **Keep the app open and in front** until the panel disappears; the screen stays on by itself.
+   Expect several minutes. If the clock on the panel stops counting, or it says "No progress for ...", wait 10 minutes,
+   then photograph the screen. "MelonLoader failed to start; the game continues without mods" means the loader gave up
+   and the game runs unmodified; send the logs. Later starts skip generation. Play for a minute, then close the app.
 5. **If it closes or shows a black screen: launch it a second time** (and let it close again if it does). The second
    launch writes what Android recorded about the first crash. Nothing else needs to be done.
 6. In the file manager open `Internal storage/MelonLoader/com.mycompany.neondrop/MelonLoader/` and send me every file
    from this list that exists (all are text, except the `.bin`, and hold no personal data):
    - `Latest-Bootstrap.log` and `Previous-Bootstrap.log`: native startup log of this launch and of the one before.
      Lines `[Checkpoint] ...` mark each native startup step, so the last checkpoint shows where a crash happened.
+   - `startup-status.log` and `startup-status.previous.log`: a status line every 15 seconds during startup, and the state of
+     every thread whenever a stage makes no progress for 30 seconds.
    - `native-crash.log` / `native-crash.previous.log`: written by the loader's own crash reporter at the moment of a
      native crash: signal, fault address, registers, last checkpoint and a backtrace with library offsets.
    - `previous-exit-info.txt`: Android's record of how the previous launches ended (Android 11+), e.g.
@@ -43,7 +46,7 @@ host only.**
    target ...` (expected for `il2cpp_resolve_icall` and `il2cpp_runtime_invoke` on Unity 6), `[Checkpoint]
    il2cpp_runtime_invoke hook attached; ...`, `[Checkpoint] first il2cpp_runtime_invoke call reached the hook`,
    `[Checkpoint] PreStart: ...`, `[NativeHost] [NewEntryPoint]
-   PreStart done in N ms`, `[Checkpoint] Start: ...`, `[Checkpoint] Start returned; MelonLoader is running`. The
+   PreStart done in N ms`, `[Checkpoint] Start: ...`, `[Checkpoint] Start returned; waiting for the first Update`. The
    `[Thread]` lines say which thread each stage ran on. An `[ERROR] INTERNAL FAILURE: ...` line now ends the app at once
    (it used to leave a black screen); the line says why. In `Latest.log`: `Initialized JNI`, `JNI: using Bootstrap's
    global reference to com/unity3d/player/UnityPlayer`, the two `resolved by the AArch64 tail-call-aware finder` lines,
@@ -51,11 +54,26 @@ host only.**
    `Latest.log` should have no `HarmonyException` and no `Failed to patch Il2CppInterop` line.
    After a crash, also send `native-crash.log`, `previous-exit-info.txt` and `previous-logcat.txt` from the same folder
    (written on the next launch). Also say what you saw on screen and the Android version.
-   Launch options `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
+   Launch options `--melonloader.nostartupoverlay` and `--melonloader.nostartupwatchdog` turn the panel and the watchdog
+   off, `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
    off, and `--melonloader.legacyil2cpphookfinders` restores Il2CppInterop's original hook finders (not needed for
    normal testing).
 
 The sections below need a computer with adb and are optional.
+
+## Emulator without KVM
+
+An x86-64 container without `/dev/kvm` can still run an arm64 guest in software. What worked: Android Emulator 30.0.12,
+system image `android-28;default;arm64-v8a`, `-accel off -gpu swiftshader_indirect -no-window -no-audio -no-snapshot
+-memory 4096 -feature -VirtioInput,-MultiDisplay,GLESDynamicVersion` (the last one gives GLES 3.0, which NeonDrop needs).
+The API 30 image does not boot this way. Practical points:
+- One virtual CPU and a software GPU: boot takes 4 minutes, the game runs at about 3 frames per second, and nothing about speed
+  carries over to a device. Do not run heavy work on the host meanwhile; the guest's watchdog restarts the system.
+- After booting, wait for the load to drop, set `settings put global hide_error_dialogs 1`, `settings put system
+  screen_off_timeout 2147483647` and `svc power stayon true`. A dialog on top takes the focus, and Unity then does not
+  run its loop: startup stays at "first il2cpp_runtime_invoke call reached the hook".
+- `input` needs about 25 seconds to start; use `input swipe X Y X Y 1500` so a press spans several frames.
+- Not covered: Android 10+ storage rules, tagged pointers, 16 KB pages, vendor GPU drivers, real multi-core timing.
 
 **Status: none of these steps has been run on a device.** The scripts are tested against a fake adb only. Report
 results as PENDING until you have run them. Everything below is run by you, on your own device; the tools never
@@ -121,13 +139,13 @@ native crashes (SIGSEGV/tombstone), dlopen or alignment errors, or GC warnings. 
 From a computer with adb and a running arm64-v8a emulator (an x86_64 image cannot run NeonDrop's arm64-only libraries):
 ```
 tools/device/emulator-loop.sh --apk Output/NeonDrop-patched.apk --original .build/apk/fixture/NeonDrop.apk \
-    --idle 60 --taps 6 --yes-install-on-emulator
+    --startup-timeout 3600 --idle 60 --taps 6 --yes-install-on-emulator
 ```
 For each APK it uninstalls the package, installs it, grants storage access, launches it, waits, taps the screen and
 swipes, and collects logcat, `dumpsys activity exit-info` and (patched) the loader's logs into
 `emulator-run-<time>/`. `summary.txt` puts the first-failure lines of both runs side by side. It refuses any target
-that is not an emulator (`ro.kernel.qemu`), and without `--yes-install-on-emulator` it only prints the plan. The first
-patched launch generates assemblies; use a long `--idle` (several minutes) for it.
+that is not an emulator (`ro.kernel.qemu`), and without `--yes-install-on-emulator` it only prints the plan. The patched
+app passes only if it logs `first Update reached` within `--startup-timeout`: a hung black screen stays alive.
 
 ## 6. Triage
 

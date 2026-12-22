@@ -5,6 +5,8 @@
 #   MonoMod  0001  .NET 9+ Mono reflection-emit compatibility (RuntimeLocalBuilder, _dynamicILInfo/_mhandle field
 #                  names, custom modifiers on imported method signatures)
 #   HarmonyX 0001  RuntimeLocalBuilder backport
+#   Cpp2IL   0001  concrete generic method bodies are read on first use (not needed for dummy DLLs; most of the model
+#                  build time) and ResetInternalState really releases the model
 # Usage: tools/apply-submodule-patches.sh [--check]   (--check: report state, change nothing; exit 1 if not applied)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

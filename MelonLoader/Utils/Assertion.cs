@@ -17,7 +17,10 @@ namespace MelonLoader.Utils
 
             var timestamp = LoggerUtils.GetTimeStamp();
             MelonLogger.WriteLogToFile($"[{timestamp}] [INTERNAL FAILURE] {msg}");
-            Environment.Exit(1);
+            // Not Environment.Exit: on Android that runs native exit() on Unity's thread, where GameActivity's static
+            // destructor aborts under CheckJNI and the process hangs on a black screen. NativeHost catches this, turns
+            // MelonLoader off for the launch and lets the game continue.
+            throw new InvalidOperationException($"MelonLoader internal failure: {msg}");
         }
     }
 }
