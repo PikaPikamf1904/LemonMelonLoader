@@ -61,6 +61,29 @@ Test("backups move into the new folder", () =>
     Equal(1, moved); Equal(0, stray); // with '\\' the file landed next to the folder, as "b\Profile_1..."
 });
 Test("no Windows library is unpacked", () => T("Api.Helpers.FileDialogHelper").GetMethod("PrepareNativeDlls")!.Invoke(null, null));
+Test("overridden hooks are found, also through a base class", () =>
+{
+    var find = T("Api.Internal.HookUsage").GetMethod("FindOverrides", Any)!;
+    string Found(Type type) => string.Join(",", ((HashSet<string>) find.Invoke(null, [type, typeof(Hooks)])!).Order());
+    Equal("", Found(typeof(NoHooks))); Equal("OnA", Found(typeof(UsesA))); Equal("OnA,OnB", Found(typeof(UsesAAndB)));
+});
+Test("each optional patch names exactly the hooks it calls", () =>
+{
+    using var module = Mono.Cecil.ModuleDefinition.ReadModule(args[0]); int patches = 0;
+    foreach (var patch in module.Types)
+    {
+        var prepare = patch.Methods.FirstOrDefault(m => m.Name == "Prepare" && m.Body.Instructions.Any(i => i.Operand is Mono.Cecil.MethodReference { Name: "Needed" }));
+        if (prepare == null) continue;
+        patches++;
+        var named = prepare.Body.Instructions.Select(i => i.Operand).OfType<string>().ToHashSet();
+        var type = prepare.Body.Instructions.Select(i => i.Operand).OfType<Mono.Cecil.TypeReference>().First();
+        var called = patch.NestedTypes.SelectMany(t => t.Methods).Concat(patch.Methods).Where(m => m.HasBody).SelectMany(m => m.Body.Instructions)
+            .Select(i => i.Operand).OfType<Mono.Cecil.MethodReference>().Where(m => m.DeclaringType.Name == "BloonsTD6Mod").Select(m => m.Name).ToHashSet();
+        if (type.FullName != patch.FullName || named.Count == 0 || !named.SetEquals(called))
+            throw new Exception($"{patch.Name}: names {type.Name} {string.Join(",", named)}, calls {string.Join(",", called)}");
+    }
+    if (patches < 29) throw new Exception($"only {patches} optional patches");
+});
 return failed == 0 ? 0 : 1;
 
 static MemoryStream Deflate(byte[] data)
@@ -69,3 +92,8 @@ static MemoryStream Deflate(byte[] data)
     using (var d = new System.IO.Compression.DeflateStream(target, System.IO.Compression.CompressionLevel.Fastest, true)) d.Write(data);
     target.Position = 0; return target;
 }
+
+public class Hooks { public virtual void OnA() { } public virtual void OnB() { } }
+public class NoHooks : Hooks { public new void OnA() { } public override string ToString() => ""; }
+public class UsesA : Hooks { public override void OnA() { } }
+public class UsesAAndB : UsesA { public override void OnB() { } }

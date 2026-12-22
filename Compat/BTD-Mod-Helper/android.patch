@@ -153,6 +153,91 @@ index 6039fa8..be0cca8 100644
          if (!MelonMain.UnlockConsoleInput && !Application.isBatchMode) return;
  
          var consoleHandle = GetStdHandle(STD_INPUT_HANDLE);
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/HookUsage.cs b/BloonsTD6 Mod Helper/Api/Internal/HookUsage.cs
+new file mode 100644
+index 0000000..1257016
+--- /dev/null
++++ b/BloonsTD6 Mod Helper/Api/Internal/HookUsage.cs	
+@@ -0,0 +1,67 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace BTD_Mod_Helper.Api.Internal;
++
++/// <summary>
++/// Some hooks of <see cref="BloonsTD6Mod" /> sit on methods the game calls for every shot, projectile and bloon. Patches
++/// that do nothing but call such hooks are only applied when a loaded mod overrides one of them, because each patched
++/// call costs a transition from native code and a wrapper for every argument.
++/// </summary>
++internal static class HookUsage
++{
++    private static readonly Dictionary<Type, string[]> Skipped = new();
++    private static readonly HashSet<Type> Required = [];
++    private static readonly Dictionary<Type, HashSet<string>> Overridden = new();
++
++    /// <summary>
++    /// For the Prepare method of a patch class. All mods are loaded before the first one applies its patches.
++    /// </summary>
++    internal static bool Needed(Type patch, params string[] hooks)
++    {
++        if (Required.Contains(patch) ||
++            MelonAssembly.LoadedAssemblies.SelectMany(assembly => assembly.LoadedMelons)
++                .Any(melon => melon is BloonsTD6Mod && OverriddenHooks(melon.GetType()).Overlaps(hooks)))
++        {
++            return true;
++        }
++
++        Skipped[patch] = hooks;
++        return false;
++    }
++
++    private static HashSet<string> OverriddenHooks(Type mod)
++    {
++        if (!Overridden.TryGetValue(mod, out var hooks))
++        {
++            Overridden[mod] = hooks = FindOverrides(mod, typeof(BloonsTD6Mod));
++        }
++
++        return hooks;
++    }
++
++    internal static HashSet<string> FindOverrides(Type type, Type declaring) => type.GetMethods()
++        .Where(method => method.IsVirtual && method.DeclaringType != declaring &&
++                         method.GetBaseDefinition().DeclaringType == declaring)
++        .Select(method => method.Name)
++        .ToHashSet();
++
++    /// <summary>
++    /// Applies what a mod needs that was created after the patches, for example by another mod.
++    /// </summary>
++    internal static void OnMelonRegistered(MelonBase melon)
++    {
++        if (melon is not BloonsTD6Mod || Overridden.ContainsKey(melon.GetType())) return;
++
++        var overridden = OverriddenHooks(melon.GetType());
++        foreach (var (patch, hooks) in Skipped.ToArray())
++        {
++            if (!overridden.Overlaps(hooks)) continue;
++
++            Skipped.Remove(patch);
++            Required.Add(patch);
++            ModHelper.Main.HarmonyInstance.CreateClassProcessor(patch).Patch();
++        }
++    }
++}
+diff --git a/BloonsTD6 Mod Helper/Api/Internal/ModHelperFiles.cs b/BloonsTD6 Mod Helper/Api/Internal/ModHelperFiles.cs
+index f282f23..5e2a1b5 100644
+--- a/BloonsTD6 Mod Helper/Api/Internal/ModHelperFiles.cs	
++++ b/BloonsTD6 Mod Helper/Api/Internal/ModHelperFiles.cs	
+@@ -80,6 +80,7 @@ internal static class ModHelperFiles
+ 
+     internal static void DownloadDocumentationXml(Action onComplete = null)
+     {
++        if (Helpers.PlatformHelper.IsAndroid) return; // Documentation for code editors
+         if (downloaded || Environment.GetCommandLineArgs().Contains("--modhelper.offline")) return;
+ 
+         const string url =
 diff --git a/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs b/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs
 index 5295446..6edacf4 100644
 --- a/BloonsTD6 Mod Helper/Api/Internal/ModHelperGithub.cs	
@@ -233,6 +318,26 @@ index 5bc890a..6875230 100644
          "mp3" or "flac" or "wma" or "aac" or "m4a" => new MediaFoundationReader(filePath),
          _ => throw new FormatException($"Invalid for audio extension {Path.GetExtension(filePath)}")
      };
+diff --git a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs
+index 5bb202b..92e0dd9 100644
+--- a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs	
++++ b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs	
+@@ -138,9 +138,12 @@ public class ModSettingHotkey : ModSetting<string>
+ 
+     internal void SyncTo(HotkeyButton hotkeyButton)
+     {
+-        hotkeyButton.wasPressedThisFrame = JustPressed();
+-        hotkeyButton.isPressed = IsPressed();
+-        hotkeyButton.wasReleasedThisFrame = JustReleased();
++        // Runs every frame for every custom tower, so look the key up once
++        var key = hotKey.path.GetKeyCode();
++        var modifier = Modifier(Input.GetKey);
++        hotkeyButton.wasPressedThisFrame = modifier && Input.GetKeyDown(key);
++        hotkeyButton.isPressed = modifier && Input.GetKey(key);
++        hotkeyButton.wasReleasedThisFrame = modifier && Input.GetKeyUp(key);
+     }
+ 
+     internal static void HandleTowerHotkeys()
 diff --git a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs
 index 74f9044..ade6b76 100644
 --- a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingPath.cs	
@@ -245,6 +350,36 @@ index 74f9044..ade6b76 100644
 +                if (PlatformHelper.HasFileDialogs)
                  {
                      FileDialogHelper.PrepareNativeDlls();
+ 
+diff --git a/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs b/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs
+index 925413c..485636b 100644
+--- a/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs	
++++ b/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs	
+@@ -331,13 +331,23 @@ public abstract class ModWindow : ModStartMenuEntry
+     {
+     }
+ 
++    // ActiveWindows.Any() without making a list each frame
++    private bool HasActiveWindow()
++    {
++        foreach (var window in openedWindows)
++        {
++            if (window != null && !window.IsMinimized) return true;
++        }
++        return false;
++    }
++
+     internal static void Update()
+     {
+         if (InGame.Bridge is null) return;
+ 
+-        foreach (var modWindow in GetContent<ModWindow>().Where(modWindow => modWindow.ActiveWindows.Any()))
++        foreach (var modWindow in GetContent<ModWindow>())
+         {
+-            modWindow.OnUpdate();
++            if (modWindow.HasActiveWindow()) modWindow.OnUpdate();
+         }
+     }
  
 diff --git a/BloonsTD6 Mod Helper/BloonsMod.cs b/BloonsTD6 Mod Helper/BloonsMod.cs
 index 820cace..41df45a 100644
@@ -310,6 +445,31 @@ index af81687..4c9ebd9 100644
          if (createIfNotExists) Directory.CreateDirectory(path);
          return path;
      }
+diff --git a/BloonsTD6 Mod Helper/Extensions/UnityExtensions/KeyCodeExt.cs b/BloonsTD6 Mod Helper/Extensions/UnityExtensions/KeyCodeExt.cs
+index f6b112e..994c724 100644
+--- a/BloonsTD6 Mod Helper/Extensions/UnityExtensions/KeyCodeExt.cs	
++++ b/BloonsTD6 Mod Helper/Extensions/UnityExtensions/KeyCodeExt.cs	
+@@ -1,4 +1,5 @@
+ ﻿using System;
++using System.Collections.Concurrent;
+ using UnityEngine;
+ namespace BTD_Mod_Helper.Extensions;
+ 
+@@ -32,6 +33,14 @@ public static class KeyCodeExt
+     {
+         if (string.IsNullOrWhiteSpace(path)) return KeyCode.None;
+ 
++        return KeyCodes.GetOrAdd(path, ParseKeyCode);
++    }
++
++    // Hotkeys are checked every frame, and there are only as many paths as keys
++    private static readonly ConcurrentDictionary<string, KeyCode> KeyCodes = new();
++
++    private static KeyCode ParseKeyCode(string path)
++    {
+         var key = path.Split('/')[^1];
+         if (int.TryParse(key, out _))
+         {
 diff --git a/BloonsTD6 Mod Helper/MelonMain.Settings.cs b/BloonsTD6 Mod Helper/MelonMain.Settings.cs
 index c50588c..0af5202 100644
 --- a/BloonsTD6 Mod Helper/MelonMain.Settings.cs	
@@ -326,10 +486,18 @@ index c50588c..0af5202 100644
              category = ModMaking,
              description = "The folder where you keep the source codes for Mods",
 diff --git a/BloonsTD6 Mod Helper/MelonMain.cs b/BloonsTD6 Mod Helper/MelonMain.cs
-index cd04706..0e84ca8 100644
+index cd04706..5460519 100644
 --- a/BloonsTD6 Mod Helper/MelonMain.cs	
 +++ b/BloonsTD6 Mod Helper/MelonMain.cs	
-@@ -113,7 +113,7 @@ internal partial class MelonMain : BloonsTD6Mod
+@@ -40,6 +40,7 @@ internal partial class MelonMain : BloonsTD6Mod
+     public override void OnInitialize()
+     {
+         ModContentInstances.AddInstance(GetType(), this);
++        MelonBase.OnMelonRegistered.Subscribe(HookUsage.OnMelonRegistered);
+         ModHelper.MigrateFolders();
+         ModHelperHttp.Init();
+ 
+@@ -113,7 +114,7 @@ internal partial class MelonMain : BloonsTD6Mod
          }
  
  #if !RELEASELITE
@@ -338,7 +506,7 @@ index cd04706..0e84ca8 100644
          {
              // ReSharper disable once ConstantNullCoalescingCondition
              (ModHelperGithub.populatingMods ?? Task.CompletedTask).ContinueWith(_ => UpdaterPlugin.CheckForUpdates());
-@@ -237,7 +237,7 @@ internal partial class MelonMain : BloonsTD6Mod
+@@ -237,7 +238,7 @@ internal partial class MelonMain : BloonsTD6Mod
                  }), "OK", null, "No", Popup.TransitionAnim.Scale));
          }
  
@@ -347,6 +515,578 @@ index cd04706..0e84ca8 100644
          {
              UpdaterPlugin.CheckUpdatedMods();
          }
+diff --git a/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_Initialize.cs b/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_Initialize.cs
+index 01b7667..93633e0 100644
+--- a/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_Initialize.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_Initialize.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Bloons;
+ namespace BTD_Mod_Helper.Patches.Bloons;
+ 
+ [HarmonyPatch(typeof(Bloon), nameof(Bloon.Initialise))]
+ internal class Bloon_Initialize
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Bloon_Initialize),
++        nameof(BloonsTD6Mod.OnBloonCreated), nameof(BloonsTD6Mod.OnBloonModelUpdated));
++
+     [HarmonyPrefix]
+     internal static bool Prefix(Bloon __instance, Model modelToUse) => true;
+ 
+diff --git a/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_UpdatedModel.cs b/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_UpdatedModel.cs
+index cb13423..da9bd7e 100644
+--- a/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_UpdatedModel.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Bloons/Bloon_UpdatedModel.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Bloons;
+ namespace BTD_Mod_Helper.Patches.Bloons;
+ 
+ [HarmonyPatch(typeof(Bloon), nameof(Bloon.UpdatedModel))]
+ internal class Bloon_UpdatedModel
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Bloon_UpdatedModel),
++        nameof(BloonsTD6Mod.OnBloonModelUpdated));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Bloon __instance, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/InGame/InGame_OnVictory.cs b/BloonsTD6 Mod Helper/Patches/InGame/InGame_OnVictory.cs
+index 5e25ad4..02e4063 100644
+--- a/BloonsTD6 Mod Helper/Patches/InGame/InGame_OnVictory.cs	
++++ b/BloonsTD6 Mod Helper/Patches/InGame/InGame_OnVictory.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Unity.UI_New.InGame;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+ namespace BTD_Mod_Helper.Patches;
+ 
+ [HarmonyPatch(typeof(InGame), nameof(InGame.OnVictory))]
+ internal class InGame_OnVictory
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(InGame_OnVictory),
++        nameof(BloonsTD6Mod.OnVictory));
++
+     [HarmonyPostfix]
+     internal static void Postfix()
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/InGame/InGame_Restart.cs b/BloonsTD6 Mod Helper/Patches/InGame/InGame_Restart.cs
+index 5974cee..d5bb933 100644
+--- a/BloonsTD6 Mod Helper/Patches/InGame/InGame_Restart.cs	
++++ b/BloonsTD6 Mod Helper/Patches/InGame/InGame_Restart.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Unity.UI_New.InGame;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+ namespace BTD_Mod_Helper.Patches;
+ 
+ [HarmonyPatch(typeof(InGame), nameof(InGame.Restart))]
+ internal class InGame_Restart
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(InGame_Restart),
++        nameof(BloonsTD6Mod.OnRestart));
++
+     [HarmonyPostfix]
+     internal static void Postfix()
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Maps/Map_DestroyRemoveable.cs b/BloonsTD6 Mod Helper/Patches/Maps/Map_DestroyRemoveable.cs
+index b03a99f..914db2b 100644
+--- a/BloonsTD6 Mod Helper/Patches/Maps/Map_DestroyRemoveable.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Maps/Map_DestroyRemoveable.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Track;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Track;
+ namespace BTD_Mod_Helper.Patches;
+ 
+ [HarmonyPatch(typeof(Map), nameof(Map.DestroyRemoveable))]
+ internal static class Map_DestroyRemoveable
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Map_DestroyRemoveable),
++        nameof(BloonsTD6Mod.OnRemoveableDestroyed));
++
+     [HarmonyPostfix]
+     private static void Postfix(Removeable removeable)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Projectiles/Cash_Pickup.cs b/BloonsTD6 Mod Helper/Patches/Projectiles/Cash_Pickup.cs
+index 5485771..2615ea9 100644
+--- a/BloonsTD6 Mod Helper/Patches/Projectiles/Cash_Pickup.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Projectiles/Cash_Pickup.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers.Projectiles.Behaviors;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers.Projectiles.Behaviors;
+ namespace BTD_Mod_Helper.Patches.Projectiles;
+ 
+ [HarmonyPatch(typeof(Cash), nameof(Cash.Pickup))]
+ internal static class Cash_Pickup
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Cash_Pickup),
++        nameof(BloonsTD6Mod.OnBananaPickup));
++
+     [HarmonyPostfix]
+     private static void Postfix(Cash __instance, float __result)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_Initialise.cs b/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_Initialise.cs
+index 4e51378..7ef62aa 100644
+--- a/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_Initialise.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_Initialise.cs	
+@@ -1,4 +1,5 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Objects;
+ using Il2CppAssets.Scripts.Simulation.Towers.Projectiles;
+ namespace BTD_Mod_Helper.Patches.Projectiles;
+@@ -6,6 +7,9 @@ namespace BTD_Mod_Helper.Patches.Projectiles;
+ [HarmonyPatch(typeof(Projectile), nameof(Projectile.Initialise))]
+ internal class Projectile_Initialise
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Projectile_Initialise),
++        nameof(BloonsTD6Mod.OnProjectileCreated), nameof(BloonsTD6Mod.OnProjectileModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Projectile __instance, Entity target, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_UpdatedModel.cs b/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_UpdatedModel.cs
+index 56094e4..e902c26 100644
+--- a/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_UpdatedModel.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Projectiles/Projectile_UpdatedModel.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Towers.Projectiles;
+ namespace BTD_Mod_Helper.Patches.Projectiles;
+ 
+ [HarmonyPatch(typeof(Projectile), nameof(Projectile.UpdatedModel))]
+ internal class Projectile_UpdatedModel
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Projectile_UpdatedModel),
++        nameof(BloonsTD6Mod.OnProjectileModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Projectile __instance, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Resources/Factory_DestroyAllActive.cs b/BloonsTD6 Mod Helper/Patches/Resources/Factory_DestroyAllActive.cs
+index c45d168..268b194 100644
+--- a/BloonsTD6 Mod Helper/Patches/Resources/Factory_DestroyAllActive.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Resources/Factory_DestroyAllActive.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Unity.Display;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.Display;
+ 
+ namespace BTD_Mod_Helper.Patches.Resources;
+ 
+ [HarmonyPatch(typeof(Factory), nameof(Factory.DestroyAllActive))]
+ internal class Factory_DestroyAllActive
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Factory_DestroyAllActive),
++        nameof(BloonsTD6Mod.OnGameObjectsReset));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Factory __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashEarned.cs b/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashEarned.cs
+index 8f4819a..0f44661 100644
+--- a/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashEarned.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashEarned.cs	
+@@ -1,4 +1,5 @@
+-﻿using Il2CppAssets.Scripts.Simulation;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation;
+ using Il2CppAssets.Scripts.Simulation.Towers;
+ using Il2CppAssets.Scripts.Simulation.Tracking;
+ namespace BTD_Mod_Helper.Patches.Sim;
+@@ -6,6 +7,9 @@ namespace BTD_Mod_Helper.Patches.Sim;
+ [HarmonyPatch(typeof(AnalyticsTrackerSimManager), nameof(AnalyticsTrackerSimManager.OnCashEarned))]
+ internal static class AnalyticsTrackerSimManager_OnCashEarned
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(AnalyticsTrackerSimManager_OnCashEarned),
++        nameof(BloonsTD6Mod.OnCashAdded));
++
+     [HarmonyPostfix]
+     private static void Postfix(int playerId, double cash,
+         Simulation.CashType from, Simulation.CashSource source, Tower tower)
+diff --git a/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashSpent.cs b/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashSpent.cs
+index a6e110c..8c6a95a 100644
+--- a/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashSpent.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Sim/AnalyticsTrackerSimManager_OnCashSpent.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Simulation;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation;
+ using Il2CppAssets.Scripts.Simulation.Tracking;
+ namespace BTD_Mod_Helper.Patches.Sim;
+ 
+ [HarmonyPatch(typeof(AnalyticsTrackerSimManager), nameof(AnalyticsTrackerSimManager.OnCashSpent))]
+ internal static class AnalyticsTrackerSimManager_OnCashSpent
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(AnalyticsTrackerSimManager_OnCashSpent),
++        nameof(BloonsTD6Mod.OnCashRemoved));
++
+     [HarmonyPostfix]
+     private static void Postfix(int playerId, double cash, Simulation.CashType from, Simulation.CashSource source)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Sim/Simulation_RoundStart.cs b/BloonsTD6 Mod Helper/Patches/Sim/Simulation_RoundStart.cs
+index 59b604c..53abb46 100644
+--- a/BloonsTD6 Mod Helper/Patches/Sim/Simulation_RoundStart.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Sim/Simulation_RoundStart.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation;
+ namespace BTD_Mod_Helper.Patches.Sim;
+ 
+ [HarmonyPatch(typeof(Simulation), nameof(Simulation.RoundStart))]
+ internal class Simulation_RoundStart
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Simulation_RoundStart),
++        nameof(BloonsTD6Mod.OnRoundStart));
++
+     [HarmonyPostfix]
+     internal static void Postfix()
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Sim/UnityToSimulation_Lose.cs b/BloonsTD6 Mod Helper/Patches/Sim/UnityToSimulation_Lose.cs
+index 257ba1a..d88d3c0 100644
+--- a/BloonsTD6 Mod Helper/Patches/Sim/UnityToSimulation_Lose.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Sim/UnityToSimulation_Lose.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Unity.Bridge;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.Bridge;
+ namespace BTD_Mod_Helper.Patches.Sim;
+ 
+ [HarmonyPatch(typeof(UnityToSimulation), nameof(UnityToSimulation.Lose))]
+ internal class UnityToSimulation_Lose
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(UnityToSimulation_Lose),
++        nameof(BloonsTD6Mod.OnDefeat));
++
+     [HarmonyPostfix]
+     internal static void Postfix()
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_AddEmissions.cs b/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_AddEmissions.cs
+index c64f6e6..88383b3 100644
+--- a/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_AddEmissions.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_AddEmissions.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models.Rounds;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models.Rounds;
+ using Il2CppAssets.Scripts.Simulation.Track;
+ namespace BTD_Mod_Helper.Patches.Spawners;
+ 
+ [HarmonyPatch(typeof(Spawner), nameof(Spawner.AddEmissions))]
+ internal static class Spawner_AddEmissions
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Spawner_AddEmissions),
++        nameof(BloonsTD6Mod.OnBloonEmissionsAdded));
++
+     [HarmonyPostfix]
+     private static void Postfix(Spawner __instance, Il2CppReferenceArray<BloonEmissionModel> newEmissions,
+         int spawnRound, int emissionIndexOffset)
+diff --git a/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_Emit.cs b/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_Emit.cs
+index 744ade0..05da384 100644
+--- a/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_Emit.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Spawners/Spawner_Emit.cs	
+@@ -1,4 +1,5 @@
+-﻿using Il2CppAssets.Scripts.Models.Bloons;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models.Bloons;
+ using Il2CppAssets.Scripts.Simulation.Bloons;
+ using Il2CppAssets.Scripts.Simulation.Track;
+ namespace BTD_Mod_Helper.Patches.Spawners;
+@@ -6,6 +7,9 @@ namespace BTD_Mod_Helper.Patches.Spawners;
+ [HarmonyPatch(typeof(Spawner), nameof(Spawner.Emit))]
+ internal static class Spawner_Emit
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Spawner_Emit),
++        nameof(BloonsTD6Mod.OnBloonEmitted));
++
+     [HarmonyPostfix]
+     private static void Postfix(Spawner __instance, BloonModel bloonModel, int roundNumber, int emissionIndex,
+         float startingDist, ref Bloon __result)
+diff --git a/BloonsTD6 Mod Helper/Patches/Towers/Tower_Destroy.cs b/BloonsTD6 Mod Helper/Patches/Towers/Tower_Destroy.cs
+index fcae8db..ddf529a 100644
+--- a/BloonsTD6 Mod Helper/Patches/Towers/Tower_Destroy.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Towers/Tower_Destroy.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers;
+ namespace BTD_Mod_Helper.Patches.Towers;
+ 
+ [HarmonyPatch(typeof(Tower), nameof(Tower.OnDestroy))]
+ internal class Tower_Destroy
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Tower_Destroy),
++        nameof(BloonsTD6Mod.OnTowerDestroyed));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Tower __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Towers/Tower_Highlight.cs b/BloonsTD6 Mod Helper/Patches/Towers/Tower_Highlight.cs
+index 7c4397b..f4fc810 100644
+--- a/BloonsTD6 Mod Helper/Patches/Towers/Tower_Highlight.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Towers/Tower_Highlight.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Unity.UI_New.InGame.TowerSelectionMenu;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Unity.UI_New.InGame.TowerSelectionMenu;
+ namespace BTD_Mod_Helper.Patches.Towers;
+ 
+ [HarmonyPatch(typeof(TowerSelectionMenu), nameof(TowerSelectionMenu.Show))]
+ internal class Tower_Highlight
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Tower_Highlight),
++        nameof(BloonsTD6Mod.OnTowerSelected));
++
+     [HarmonyPostfix]
+     internal static void Postfix(TowerSelectionMenu __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Towers/Tower_OnSold.cs b/BloonsTD6 Mod Helper/Patches/Towers/Tower_OnSold.cs
+index d47b856..ae4f98c 100644
+--- a/BloonsTD6 Mod Helper/Patches/Towers/Tower_OnSold.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Towers/Tower_OnSold.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers;
+ namespace BTD_Mod_Helper.Patches.Towers;
+ 
+ [HarmonyPatch(typeof(Tower), nameof(Tower.OnSold))]
+ internal class Tower_OnSold
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Tower_OnSold),
++        nameof(BloonsTD6Mod.OnTowerSold));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Tower __instance, float amount)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Towers/Tower_UnHighlight.cs b/BloonsTD6 Mod Helper/Patches/Towers/Tower_UnHighlight.cs
+index 8a08aa9..16680cb 100644
+--- a/BloonsTD6 Mod Helper/Patches/Towers/Tower_UnHighlight.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Towers/Tower_UnHighlight.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers;
+ namespace BTD_Mod_Helper.Patches.Towers;
+ 
+ [HarmonyPatch(typeof(Tower), nameof(Tower.UnHighlight))]
+ internal class Tower_UnHighlight
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Tower_UnHighlight),
++        nameof(BloonsTD6Mod.OnTowerDeselected));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Tower __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Towers/Tower_UpdatedModel.cs b/BloonsTD6 Mod Helper/Patches/Towers/Tower_UpdatedModel.cs
+index 7a76cd7..4728293 100644
+--- a/BloonsTD6 Mod Helper/Patches/Towers/Tower_UpdatedModel.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Towers/Tower_UpdatedModel.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Towers;
+ namespace BTD_Mod_Helper.Patches.Towers;
+ 
+ [HarmonyPatch(typeof(Tower), nameof(Tower.UpdatedModel))]
+ internal class Tower_UpdatedModel
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Tower_UpdatedModel),
++        nameof(BloonsTD6Mod.OnTowerModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Tower __instance, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/UI/Button_OnPointerClick.cs b/BloonsTD6 Mod Helper/Patches/UI/Button_OnPointerClick.cs
+index 7f7c4ac..6c44454 100644
+--- a/BloonsTD6 Mod Helper/Patches/UI/Button_OnPointerClick.cs	
++++ b/BloonsTD6 Mod Helper/Patches/UI/Button_OnPointerClick.cs	
+@@ -1,3 +1,4 @@
++using BTD_Mod_Helper.Api.Internal;
+ using UnityEngine.EventSystems;
+ using UnityEngine.UI;
+ namespace BTD_Mod_Helper.Patches.UI;
+@@ -5,6 +6,9 @@ namespace BTD_Mod_Helper.Patches.UI;
+ [HarmonyPatch(typeof(Button), nameof(Button.OnPointerClick))]
+ internal static class Button_OnPointerClick
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Button_OnPointerClick),
++        nameof(BloonsTD6Mod.OnButtonClicked));
++
+     [HarmonyPostfix]
+     private static void Postfix(Button __instance, PointerEventData eventData)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerEnter.cs b/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerEnter.cs
+index f3e5b3a..2dc41f2 100644
+--- a/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerEnter.cs	
++++ b/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerEnter.cs	
+@@ -1,10 +1,14 @@
+-﻿using UnityEngine.EventSystems;
++﻿using BTD_Mod_Helper.Api.Internal;
++using UnityEngine.EventSystems;
+ using UnityEngine.UI;
+ namespace BTD_Mod_Helper.Patches.UI;
+ 
+ [HarmonyPatch(typeof(Selectable), nameof(Selectable.OnPointerEnter))]
+ internal static class Selectable_OnPointerEnter
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Selectable_OnPointerEnter),
++        nameof(BloonsTD6Mod.OnPointerEnterSelectable));
++
+     [HarmonyPostfix]
+     private static void Postfix(Selectable __instance, PointerEventData eventData)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerExit.cs b/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerExit.cs
+index 27496ff..a406d86 100644
+--- a/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerExit.cs	
++++ b/BloonsTD6 Mod Helper/Patches/UI/Selectable_OnPointerExit.cs	
+@@ -1,10 +1,14 @@
+-﻿using UnityEngine.EventSystems;
++﻿using BTD_Mod_Helper.Api.Internal;
++using UnityEngine.EventSystems;
+ using UnityEngine.UI;
+ namespace BTD_Mod_Helper.Patches.UI;
+ 
+ [HarmonyPatch(typeof(Selectable), nameof(Selectable.OnPointerExit))]
+ internal static class Selectable_OnPointerExit
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Selectable_OnPointerExit),
++        nameof(BloonsTD6Mod.OnPointerExitSelectable));
++
+     [HarmonyPostfix]
+     private static void Postfix(Selectable __instance, PointerEventData eventData)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Ability_Cast.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Ability_Cast.cs
+index 643b312..14ca1fa 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Ability_Cast.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Ability_Cast.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers.Behaviors.Abilities;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers.Behaviors.Abilities;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+ 
+ [HarmonyPatch(typeof(Ability), nameof(Ability.Activate))]
+ internal class Activate_Patch
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Activate_Patch),
++        nameof(BloonsTD6Mod.OnAbilityCast));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Ability __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Attack_Initialise.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Attack_Initialise.cs
+index 5ca15cf..f851c7c 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Attack_Initialise.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Attack_Initialise.cs	
+@@ -1,4 +1,5 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Objects;
+ using Il2CppAssets.Scripts.Simulation.Towers.Behaviors.Attack;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+@@ -6,6 +7,9 @@ namespace BTD_Mod_Helper.Patches.Weapons;
+ [HarmonyPatch(typeof(Attack), nameof(Attack.Initialise))]
+ internal class Attack_Initialise
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Attack_Initialise),
++        nameof(BloonsTD6Mod.OnAttackCreated), nameof(BloonsTD6Mod.OnAttackModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Attack __instance, Entity targetLocal, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Attack_UpdatedModel.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Attack_UpdatedModel.cs
+index 32d0630..086033d 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Attack_UpdatedModel.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Attack_UpdatedModel.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Towers.Behaviors.Attack;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+ 
+ [HarmonyPatch(typeof(Attack), nameof(Attack.UpdatedModel))]
+ internal class Attack_UpdatedModel
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Attack_UpdatedModel),
++        nameof(BloonsTD6Mod.OnAttackModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Attack __instance, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_Initialise.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_Initialise.cs
+index 238fac6..ad5bb93 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_Initialise.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_Initialise.cs	
+@@ -1,4 +1,5 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Objects;
+ using Il2CppAssets.Scripts.Simulation.Towers.Weapons;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+@@ -6,6 +7,9 @@ namespace BTD_Mod_Helper.Patches.Weapons;
+ [HarmonyPatch(typeof(Weapon), nameof(Weapon.Initialise))]
+ internal class Weapon_Initialise
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Weapon_Initialise),
++        nameof(BloonsTD6Mod.OnWeaponCreated), nameof(BloonsTD6Mod.OnWeaponModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Weapon __instance, Entity target, Model modelToUse)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_SpawnDart.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_SpawnDart.cs
+index f2595f1..f68c325 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_SpawnDart.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_SpawnDart.cs	
+@@ -1,9 +1,13 @@
+-﻿using Il2CppAssets.Scripts.Simulation.Towers.Weapons;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Simulation.Towers.Weapons;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+ 
+ [HarmonyPatch(typeof(Weapon), nameof(Weapon.SpawnDart))]
+ internal static class Weapon_SpawnDart
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Weapon_SpawnDart),
++        nameof(BloonsTD6Mod.OnWeaponFire));
++
+     [HarmonyPostfix]
+     public static void Postfix(Weapon __instance)
+     {
+diff --git a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_UpdatedModel.cs b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_UpdatedModel.cs
+index 116f5fb..0afb5d4 100644
+--- a/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_UpdatedModel.cs	
++++ b/BloonsTD6 Mod Helper/Patches/Weapons/Weapon_UpdatedModel.cs	
+@@ -1,10 +1,14 @@
+-﻿using Il2CppAssets.Scripts.Models;
++﻿using BTD_Mod_Helper.Api.Internal;
++using Il2CppAssets.Scripts.Models;
+ using Il2CppAssets.Scripts.Simulation.Towers.Weapons;
+ namespace BTD_Mod_Helper.Patches.Weapons;
+ 
+ [HarmonyPatch(typeof(Weapon), nameof(Weapon.UpdatedModel))]
+ internal class Weapon_UpdatedModel
+ {
++    private static bool Prepare() => HookUsage.Needed(typeof(Weapon_UpdatedModel),
++        nameof(BloonsTD6Mod.OnWeaponModelChanged));
++
+     [HarmonyPostfix]
+     internal static void Postfix(Weapon __instance, Model modelToUse)
+     {
 diff --git a/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs b/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs
 index 6a21fb2..0f4e18b 100644
 --- a/BloonsTD6 Mod Helper/UI/Menus/ModsMenu.cs	
