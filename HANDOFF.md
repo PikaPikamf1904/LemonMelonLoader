@@ -7,12 +7,24 @@ until the owner approves a push). See PROGRESS.md for the commit list.
 
 - Fresh clone + `tools/build.sh Release` builds: submodules, MonoMod, MelonLoader (net35/net8), NativeHost, Il2Cpp
   support module, Il2CppAssemblyGenerator, Performance library, example mod, and the arm64 native libs including a rebuilt
-  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`; 76 .NET tests).
+  `libdobby.so`; all pass the 16 KB and NEEDED checks. Tests: all suites pass (`tools/test.sh`, one
+  uninterrupted run on 2026-12-22; 121 .NET tests).
 - Dependencies were moved to Unity 6000.3-capable versions (Cpp2IL with metadata v39, Il2CppInterop with Unity 6 and
   6.4 fixes). Run against NeonDrop in an emulator only (see "Sixth run").
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
-## BTD6 mod compatibility (current work)
+## Optimization round (after 834a9cb, local commits)
+
+- Il2CppInterop patch: hooks and injected classes with structs follow the ARM64 calling convention; the IL2CPP garbage
+  collector sees references held by injected classes. Host-tested; test on Android with emulator stage `structs`.
+- Startup: with assemblies already generated and checked, a launch skips loading the generator and asking its web service
+  (`GenerationStamp`, opt-out `--melonloader.agfalwayscheck`). `Latest.log` has a `[Startup] managed timeline` line.
+- HTTPS: the generator's downloads accepted **any** certificate. Now they are checked against Android's roots (`AndroidTrust`).
+- Before/after on a tablet: TABLET_BENCHMARK.md. What has been measured where: BENCHMARKS.md.
+- Lesson: one emulated core cannot boot Android while the host is busy. Android's watchdog then restarts the system, shared storage
+  fails to mount, and everything appears to hang. Leave the host idle, and wipe the guest if it happened.
+
+## BTD6 mod compatibility
 
 Read BTD6_ANDROID.md first: evidence levels, matrix, root causes, test plan. Tablet status: the user reports working
 NeonDrop gameplay; the "awaiting tablet confirmation" notes below are older, and no logs came with the report.

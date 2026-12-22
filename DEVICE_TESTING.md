@@ -13,7 +13,7 @@ playable on the tablet.
 `UserData/LemonDiagnostics/report.txt` (in the same folder as `Mods`). It holds no personal data. Remove the DLL afterwards.
 
 0. **Updating from an earlier test APK:** uninstall the old NeonDrop first (each build is signed with a new throwaway
-   certificate, so Android refuses to update over it). Then, in the file manager, delete the folder
+   certificate, so Android refuses to update over it). Builds from b18bd38 on made in one checkout share a certificate. Then, in the file manager, delete the folder
    `Internal storage/MelonLoader/com.mycompany.neondrop` so no files from the failed run are reused.
 1. Check the file first: a file-manager "checksum/properties" feature or any SHA-256 app must show the same SHA-256 the
    build reported. A different hash means a different or damaged file; do not install it.
@@ -71,7 +71,8 @@ tools/device/emulator-setup.sh install && tools/device/emulator-setup.sh start &
 export ADB="$(tools/device/emulator-setup.sh adb)"
 tools/device/emulator-scenario.sh all --apk Output/NeonDrop-patched.apk --mods Output/Package/<dir>/Examples --out Output/emulator
 ```
-After `all`, `Compat/fixtures/build.sh` and then stage `compat --fixtures .build/fixtures-bin/mods` check what desktop mods
+After `all`: `structs` (IL2CPP structs in hooks), `https` (bad certificates are refused), `quit` (the game closes, saves and opens again)
+and `soak --minutes N`. The first two need `--fixtures`. `Compat/fixtures/build.sh` and then stage `compat --fixtures .build/fixtures-bin/mods` check what desktop mods
 need: net6/x64 binaries, Harmony on game code, a library mod with a dependent mod, and refusal of mods for other games.
 
 The scenario covers clean install, assembly generation, mod callbacks, touch, home/resume and cached relaunch; single stages can
@@ -82,7 +83,11 @@ system image `android-28;default;arm64-v8a`, `-accel off -gpu swiftshader_indire
 -memory 4096 -feature -VirtioInput,-MultiDisplay,GLESDynamicVersion` (the last one gives GLES 3.0, which NeonDrop needs).
 The API 30 image does not boot this way. Practical points:
 - One virtual CPU and a software GPU: boot takes 4 minutes, the game runs at about 3 frames per second, and nothing about speed
-  carries over to a device. Do not run heavy work on the host meanwhile; the guest's watchdog restarts the system.
+  carries over to a device. `-cores 4` has no effect without KVM, and passing `-smp` to QEMU crashes this emulator version.
+- **Leave the host idle while the guest boots.** With less than a full core Android's watchdog kills `system_server`. After that
+  restart `sdcard` cannot mount shared storage (`failed to sdcardfs_setup`), so installs fail and `settings` or `pm` hang. It looks like
+  a very slow loader but the loader is not running. Remedy: `emulator-setup.sh stop`, `wipe`, `prepare`.
+- Do not stop `audioserver` to save CPU time: the framework restarts, with the same result.
 - After booting, wait for the load to drop, set `settings put global hide_error_dialogs 1`, `settings put system
   screen_off_timeout 2147483647` and `svc power stayon true`. A dialog on top takes the focus, and Unity then does not
   run its loop: startup stays at "first il2cpp_runtime_invoke call reached the hook".

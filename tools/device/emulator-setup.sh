@@ -116,11 +116,13 @@ prepare() {
   done
   "$A" root >/dev/null; sleep 3
   # A dialog on top takes the window focus, and Unity does not run its loop without it.
-  "$A" shell 'settings put global hide_error_dialogs 1; settings put system screen_off_timeout 2147483647
+  # On a busy host Android's watchdog restarts the system over and over, and these commands then wait forever.
+  local rc=0; timeout 900 "$A" shell 'settings put global hide_error_dialogs 1; settings put system screen_off_timeout 2147483647
     svc power stayon true; input keyevent 224; wm dismiss-keyguard; logcat -G 8M
     for p in messaging calendar deskclock email printspooler traceur contacts gallery3d music quicksearchbox camera2 \
              bluetooth stk smspush managedprovisioning providers.calendar inputmethod.latin; do
-      pm disable-user --user 0 com.android.$p; done' >/dev/null 2>&1
+      pm disable-user --user 0 com.android.$p; done' >/dev/null 2>&1 || rc=$?
+  [ $rc != 124 ] || { echo "ERROR: Android does not respond (restarting?). Leave the host idle and use: stop, wipe, prepare" >&2; exit 1; }
   # The slow boot can leave a "System UI isn't responding" dialog in front. Restarting its process closes it.
   t=0
   while "$A" shell dumpsys window 2>/dev/null | grep "mCurrentFocus" | grep -q "Not Responding\|Application Error"; do
@@ -130,7 +132,7 @@ prepare() {
   # After a slow boot the shared storage can appear minutes after "boot completed".
   t=0
   until "$A" shell 'mkdir -p /sdcard/MelonLoader && ls -d /sdcard/MelonLoader' 2>/dev/null | grep -q '^/sdcard'; do
-    sleep 5; t=$((t + 5)); [ $t -lt 600 ] || { echo "ERROR: no shared storage" >&2; exit 1; }
+    sleep 5; t=$((t + 5)); [ $t -lt 600 ] || { echo "ERROR: no shared storage; Android restarted during boot. Use: stop, wipe, prepare" >&2; exit 1; }
   done
   echo "ready: $("$A" shell uptime | tr -d '\r')"
 }

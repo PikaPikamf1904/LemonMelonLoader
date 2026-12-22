@@ -105,6 +105,13 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - `Compat/BTD-Mod-Helper`: GPL-3.0 patch for Mod Helper 3.6.15; it and 12 public mods compile against desktop references.
     - Performance monitor: session recording, CPU/memory, optional rendering settings; `tools/perf` compares recordings.
 
+19. Optimization and compatibility round (local commits after 834a9cb).
+    - Il2CppInterop: ARM64 struct calling convention, collector-visible references in injected classes, write barriers.
+    - Startup: generation stamp, startup timeline; generator-only patches load only with the generator.
+    - HTTPS certificates of downloads are verified (they were all accepted before).
+    - Mod Helper port: 29 patch classes install only when a mod uses their hook; hotkeys cached; `AUDIT.md` with dead-code table.
+    - FRAMEWORK_COMPARISON.md; emulator stages `structs`, `https`, `quit`, `soak`; `compare-apks.sh` and TABLET_BENCHMARK.md.
+
 ## Open blockers
 
 - BTD6: needs an authorized build and test profile from the user. Everything about the game itself is an assumption.

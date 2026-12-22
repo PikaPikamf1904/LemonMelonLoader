@@ -54,6 +54,12 @@ library supplies building blocks, and LemonBench shows them assembled.
   `--melonloader.legacyframecallbacks` bypasses it.
 - `SiblingFix`: caches the component's Transform (and its IL2CPP pointer for the ICall path) and calls
   `SetAsLastSibling` once.
+- `GenerationStamp`: `UpToDate.txt` next to the generator records the hashes of the game library, generator and loader and the
+  list of generated files. While they match and the stamp is young (7 days, or 1 day if the web service did not answer), PreStart
+  returns without loading the generator.
+- `AndroidTrust`: accepts what the platform accepts; otherwise rebuilds the chain on Android's root folder only. A wrong
+  host name or a missing certificate is never accepted. Without readable roots nothing is accepted. Revocation is not checked.
+- `StartupTimeline`: marks parts of startup and writes one line at the first frame.
 - `MelonLogger`: 4096-char writer buffer, AutoFlush kept, so durability per line is unchanged.
 
 ## Lesson recorded from the benchmark

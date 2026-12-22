@@ -49,6 +49,10 @@ Impact: H/M/L. Complexity of the fix: H/M/L. Confidence that the finding is corr
 | 16 | `Preload` (net20) fails on Linux MSBuild (`ResGen.exe not supported`). Desktop-Mono only; not used on Android. | L | — | H | Documented |
 | 17 | Fork reports 0.6.6; upstream MelonLoader is at **0.7.3** (May 2026). No rebase attempted. | M | H | M (version from NuGet/Thunderstore listings) | Documented |
 | 18 | MonoMod built from the repo root ignores its `global.json` (SDK 8.0.301) and uses the newest SDK; vendored `iced` then fails with CS0121 (duplicate nullable polyfill attributes). | M (CI) | L | H (root cause confirmed: NuGet 7.0.0 vs 6.10.0 in the restore output) | **Fixed** in `tools/build.sh` (builds from inside `External/MonoMod`) |
+| 19 | The assembly generator's `HttpClientHandler` accepted every HTTPS certificate, so anyone on the network could replace what it downloads. .NET finds no root certificates on Android by itself. | H (security) | L | H (test with a local TLS server) | **Fixed** (`b18bd38`): checked against Android's root folder; expired, untrusted, self-signed, wrong-host and damaged certificates are refused |
+| 20 | Il2CppInterop's trampolines passed structs as on 64-bit Windows. On ARM64 a hook on a method with a small struct, a `Vector3` or a large struct result read the wrong registers. | H | M | H (AAPCS64; layout tests on the host) | **Fixed** in `External/patches/Il2CppInterop` (`6f68519`) |
+| 21 | Injected classes with reference fields were allocated as pointer-free memory, so the collector could free what only they refer to; array and field stores skipped the write barrier of the incremental collector. | H | M | H for the code, M for how often it happens | **Fixed** in the same patch |
+| 22 | Every launch loaded the generator and waited for its web service, even with finished assemblies. | M | M | H | **Fixed** (`bc71fa0`), opt-out `--melonloader.agfalwayscheck` |
 
 ## Native-to-managed costs (per frame, IL2CPP)
 
@@ -59,6 +63,7 @@ add their own transitions; utilities in `Performance/` are pure managed code and
 
 ## What the audit could not verify
 
-- Runtime behavior on any Android device or Unity version (no hardware, no authorized APK fixture in this session).
-- Whether the upgraded Cpp2IL/Il2CppInterop work end to end on Unity 6000.3: they compile and the patch targets exist.
+- Speed and memory on a device (TABLET_BENCHMARK.md). The user reports that NeonDrop (Unity 6000.4, metadata v39) is
+  playable on a tablet with an earlier build; no logs or measurements came with that.
+- Unity versions other than NeonDrop's, and BTD6.
 - Cost of `SiblingFix` before and after on device.
