@@ -13,7 +13,7 @@ against real managed threads.
   The `.inc` file is generated; no patched code is hand-copied.
 - `stubs.h` - minimal Mono/glib surface used by the extracted functions. Real
   glib is used for `GHashTable`. `MonoThreadInfo` has the fields used
-  (`suspend_source`, `suspend_source_locked`). Small id and current thread info
+  (`runtime_signals`). Small id and current thread info
   are controllable per test. Hazard pointer save/restore, stub Mono signal
   handlers, and `mono_set_errno` count calls. `THREADS_SUSPEND_DEBUG` is a no-op.
   `malloc`, `free`, and `sigaction` are wrapped with macros defined before
@@ -30,8 +30,7 @@ against real managed threads.
 
 What it can show, for the extracted code as compiled on host x86_64:
 
-- The OS handler installation order inside `signal_add_handler` (two
-  `sigaction` calls, raw handler first).
+- The OS handler installation order inside `signal_add_handler`.
 - How many heap allocations `mono_melonloader_thread_suspend_reload` makes per
   call and whether the model frees them.
 - What `melonloader_signal_handler_fallback` does when the previous disposition
@@ -41,6 +40,8 @@ What it can show, for the extracted code as compiled on host x86_64:
   the hash table.
 - Whether a reload keeps the stale `merged->original` after external code
   installs a new handler.
+- That a suspend signal sent while the previous handler still runs reaches Mono,
+  and that a signal Mono did not send reaches the previous handler (patch 0004).
 - A baseline sanity check: registered thread -> stub Mono handler; unregistered
   thread -> previous `SA_SIGINFO` handler.
 
@@ -50,7 +51,7 @@ What it cannot show:
   state machine, hazard pointers, `sigsuspend` wait/restart loop, stack scanning,
   and IL2CPP/Boehm interaction are stubbed or absent.
 - It cannot show race behavior on real multi-threaded workloads (for example GLib
-  hash table resizing while a handler reads it, or `suspend_source` races), nor
+  hash table resizing while a handler reads it, or suspend races; see `Runtime/tests/gc-suspend` for those), nor
   Android/bionic ABI differences, nor the behavior of the real `libcoreclr.so`.
 - One-argument handler ABI mismatch is undefined behavior in C; on x86_64 the
   call happened to succeed and the handler ran. Another ABI may behave
@@ -66,12 +67,12 @@ build.
 |------|----------------|------------------|
 | T-H4 | H4 fallback on bad original handler | SIG_IGN: REPRODUCED (SIGSEGV at address 1); SIG_DFL: NOT_REPRODUCED as crash (call skipped, signal dropped); one-arg handler: REPRODUCED (called without `SA_SIGINFO`, no crash on x86_64) |
 | T-H3 | H3 leak per reload | REPRODUCED (6 mallocs per call, 0 frees, 600 allocated over 100 calls) |
-| T-H2 | H2 two-step sigaction | REPRODUCED (step 1 raw Mono handler, step 2 wrapper) |
+| T-H2 | H2 two-step sigaction | NOT_REPRODUCED since patch 0004 (REPRODUCED before) |
 | T-M3 | M3 `g_assert` on string literal | REPRODUCED (no assertion abort; SIGSEGV from NULL `merged` dereference) |
 | T-M6 | M6 reload discards new external handler | REPRODUCED (`merged->original` stayed NULL while external handler was discarded) |
-| T-baseline | sanity | PASS |
+| T-baseline | sanity, M5 lost signal | PASS |
 
-## Observed results (host x86_64)
+## Observed results before patch 0004 (host x86_64)
 
 Output of `make test` (exit code 0):
 

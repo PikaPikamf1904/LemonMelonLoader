@@ -78,9 +78,10 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             // whole model (over 1 GB) alive while Il2CppInterop builds its own. The stack goes away with the thread.
             bool success = false;
             ExceptionDispatchInfo error = null;
+            WeakReference model = new(null);
             var worker = new Thread(() =>
             {
-                try { success = RunCpp2IL(result); }
+                try { success = RunCpp2IL(result, model); }
                 catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
             }, 64 << 20) { Name = "ML-Cpp2IL" };
             worker.Start();
@@ -88,13 +89,13 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             error?.Throw();
 
             long before = GC.GetTotalMemory(false);
-            GC.Collect();
+            IdleStacks.CollectUntilReleased(model);
             Core.Logger.Msg($"Released the Cpp2IL model: managed memory {before >> 20} MB -> {GC.GetTotalMemory(false) >> 20} MB");
             return success;
         }
 
         // mostly copied from https://github.com/SamboyCoding/Cpp2IL/blob/development/Cpp2IL/Program.cs
-        private bool RunCpp2IL(Cpp2IlRuntimeArgs runtimeArgs)
+        private bool RunCpp2IL(Cpp2IlRuntimeArgs runtimeArgs, WeakReference model)
         {
             var executionStart = DateTime.Now;
 
@@ -134,6 +135,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
 
             // The dump is on disk now. Drop the model before Il2CppInterop builds its own: Android kills apps that use
             // too much memory. Execute collects it once this thread has ended.
+            model.Target = Cpp2IlApi.CurrentAppContext;
             Cpp2IlApi.ResetInternalState();
 
             File.Delete(runtimeArgs.PathToMetadata); // because we extracted it from the apk's assets folder; only purpose was this

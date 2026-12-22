@@ -9,6 +9,9 @@ mono_melonloader_thread_suspend_reload once, right after unhooking il2cpp_runtim
 
 Status: NOT applied. All findings are inherited from the 8.0.6 patch that ships today, so the .NET 10 port keeps that
 behaviour. Fixing them changes signal handling between two GCs and needs device testing first (HANDOFF.md).
+
+Update 2026-12-22: patch 0004 fixes M5 (it is not only a data race: it loses suspend signals and deadlocks the GC, seen on
+the host) and H2. The other findings are still open.
 -->
 
 # Review: Mono/IL2CPP signal multiplexing patch

@@ -275,7 +275,8 @@ running the APK in an Android 9 (API 28) arm64 emulator with software CPU and GP
 | Screen timeout during generation stops the activity while Unity's thread is busy; the UI thread then blocks in `surfaceDestroyed` | App looks frozen | Screen kept on while the indicator shows |
 | Storage permission on Android 9/10 used the Android 11 screen and panicked | No start below API 30 | Legacy permission request |
 | Web lookups had no total limit | Up to 100 s of extra waiting per host | 10 s connect, 15 s total |
-| Cpp2IL ran on Unity's thread. Mono scans stacks conservatively, so leftovers there kept the whole model alive | Peak 2831 MB in the emulator (Android may kill the app) | Cpp2IL runs on its own thread, collected when it ends |
+| Runtime patch 0001 could lose a suspend signal when two collections followed each other closely: the handler of the first cleared the "sent by this runtime" flag of the second | Mono's GC waits forever, the app freezes. Found on the host: a hung generation run, and 4 of 4 runs of the stress test. Needs at least two CPUs, so the emulator does not show it; a tablet can | `Runtime/patches/0004`: signals are counted. 100,000 collections without a hang; `Runtime/tests/gc-suspend` |
+| Stray pointers on idle thread stacks, which Mono scans conservatively, kept the whole Cpp2IL model alive during the second phase | Peak 2831 to 2910 MB in the emulator (Android may kill the app) | Cpp2IL runs on its own thread, the model is taken apart, idle stacks are overwritten (`IdleStacks.cs`). Host: 1040 MB to 11-43 MB in 12 of 12 runs |
 | Generic method bodies were all copied up front | Generation slow and memory-heavy | `External/patches/Cpp2IL/0001`; output semantically identical (70 of 70 assemblies) |
 
 Diagnostics: `startup_monitor.rs` draws a panel (stage, elapsed time, last log line, last error) from the UI thread's

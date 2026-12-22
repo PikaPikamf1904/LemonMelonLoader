@@ -11,6 +11,7 @@
 #   0001  Mono thread-suspend signal multiplexing with IL2CPP (LemonLoader)
 #   0002  hostpolicy: HOST_RUNTIME_CONTRACT buffer one character short (truncated tagged pointers on Android)
 #   0003  Mono: ignore an implausible HOST_RUNTIME_CONTRACT value instead of dereferencing it
+#   0004  Mono: count shared suspend signals, so that back-to-back collections cannot lose one (deadlock)
 # None of them changes managed code, so the stock System.Private.CoreLib.dll still matches.
 #
 # Usage: tools/build-runtime.sh [output-dir]      (default: Output/Android/dotnet)

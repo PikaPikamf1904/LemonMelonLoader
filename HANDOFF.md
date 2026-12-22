@@ -26,10 +26,13 @@ limits). Startup now completes: PreStart, Start, support module, mod, first Upda
   directory, and Mono does not probe it). NativeHost then called `Environment.Exit(1)` on Unity's thread, where
   GameActivity's static destructor aborts under CheckJNI and the process hangs. The folder is now searched, and a failed
   stage turns MelonLoader off for the launch instead of exiting; the game continues without mods.
+- **Second freeze, found on the host:** Mono's GC could deadlock because LemonLoader's signal-sharing patch lost a suspend
+  signal (`Runtime/patches/0004`, test `Runtime/tests/gc-suspend`). It needs real parallelism, which a tablet has and the
+  emulator does not. The .NET 8 bundle that the public installer ships has the same defect.
 - `Transform.SetAsLastSibling` and `Scene.buildIndex` are stripped from NeonDrop; the support module now tolerates that.
 - Startup indicator, watchdog and `startup-status.log` (`startup_monitor.rs`, `startup_status.rs`).
 - Generation is faster and peaks lower (`External/patches/Cpp2IL/0001`), with unchanged output.
-- Open: Mono signal-patch review findings, real-device timing and memory, Android 10+ behaviour, tagged pointers.
+- Open: remaining Mono signal-patch review findings (`Runtime/patches/REVIEW-0001.md`), real-device timing and memory, Android 10+ behaviour, tagged pointers.
 
 ## Fifth run: the "touch crash" (root cause found on the host, awaiting device confirmation)
 

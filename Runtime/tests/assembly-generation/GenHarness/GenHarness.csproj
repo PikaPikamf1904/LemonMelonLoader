@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../Dependencies/Il2CppAssemblyGenerator/IdleStacks.cs" />
+  </ItemGroup>
   <!-- The shipped DLLs, not project references: this tests what the APK contains. -->
   <ItemGroup>
     <Reference Include="$(GeneratorDir)/*.dll" Exclude="$(GeneratorDir)/Il2CppAssemblyGenerator.dll;$(GeneratorDir)/TerraFX*.dll;$(GeneratorDir)/JNISharp.dll" />

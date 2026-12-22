@@ -1,0 +1,183 @@
+LemonLoader: fix a deadlock in patch 0001 (Mono/IL2CPP suspend signal sharing).
+
+Patch 0001 marked a signal as "sent by this runtime" with one flag per thread and cleared the flag at the end of the
+signal handler, after the handler had reported the thread as resumed. If another thread started the next collection in
+between, its suspend signal was sent under the old flag, the flag was then cleared, and the handler took the signal for
+one of IL2CPP's and dropped it. The collection then waited for that thread forever.
+
+The flag is now a count of sent signals per shared signal. The handler is also installed in one step, so that no signal
+can reach Mono's raw handler and skip the count. Test: Runtime/tests/gc-suspend.
+Applies on top of 0001 to dotnet/runtime v10.0.16. MIT, like the files it changes.
+---
+--- a/src/mono/mono/utils/mono-threads.h
++++ b/src/mono/mono/utils/mono-threads.h
+@@ -201,17 +201,13 @@
+ 	MONO_THREAD_INFO_FLAGS_NO_SAMPLE = 2,
+ } MonoThreadInfoFlags;
+ 
+-typedef enum {
+-    /**
+-     * Suspend signal sent outside of runtime - default
+-     */
+-    MONO_THREAD_SUSPEND_SOURCE_DEFAULT = 0,
+-    MONO_THREAD_SUSPEND_SOURCE_EXTERNAL = 0,
+-    /**
+-     * Suspend signal sent from runtime
+-     */
+-    MONO_THREAD_SUSPEND_SOURCE_RUNTIME = 1,
+-} MonoThreadSuspendSource;
++/* The signals Mono shares with IL2CPP's GC; index into MonoThreadInfo.runtime_signals. */
++enum {
++    MONO_ML_SIGNAL_SUSPEND = 0,
++    MONO_ML_SIGNAL_RESTART = 1,
++    MONO_ML_SIGNAL_ABORT = 2,
++    MONO_ML_SIGNAL_COUNT = 3,
++};
+ 
+ G_ENUM_FUNCTIONS (MonoThreadInfoFlags)
+ 
+@@ -325,9 +321,14 @@
+ 	 */
+ 	void *tools_data;
+ 
+-	gboolean suspend_source_locked;
+-
+-	MonoThreadSuspendSource suspend_source;
++	/*
++	 * Signals this runtime has sent to the thread and the thread has not handled yet, per shared signal. The handler
++	 * takes one for itself; with none left the signal came from outside (IL2CPP's GC). This must be a count: a new
++	 * suspend signal can be sent while the thread is still leaving the handler of the previous one, and a flag cleared
++	 * at the end of that handler would make the new signal look external. It would be dropped and the GC would wait for
++	 * this thread forever.
++	 */
++	gint32 runtime_signals [MONO_ML_SIGNAL_COUNT];
+ } MonoThreadInfo;
+ 
+ typedef struct {
+@@ -638,6 +639,8 @@
+ gint mono_threads_suspend_get_suspend_signal (void);
+ gint mono_threads_suspend_get_restart_signal (void);
+ gint mono_threads_suspend_get_abort_signal (void);
++/* Index into MonoThreadInfo.runtime_signals, or -1 for a signal that is not shared with IL2CPP. */
++gint mono_threads_ml_signal_index (gint signum);
+ 
+ MONO_COMPONENT_API gboolean
+ mono_thread_platform_create_thread (MonoThreadStart thread_fn, gpointer thread_data,
+--- a/src/mono/mono/utils/mono-threads-posix.c
++++ b/src/mono/mono/utils/mono-threads-posix.c
+@@ -166,11 +166,10 @@
+ {
+ 	THREADS_SUSPEND_DEBUG ("sending signal %d to %p[%p]\n", signum, info, mono_thread_info_get_tid (info));
+ 
+-	if (info->suspend_source_locked) {
+-		g_assert(info->suspend_source == MONO_THREAD_SUSPEND_SOURCE_RUNTIME);
+-	} else {
+-		info->suspend_source = MONO_THREAD_SUSPEND_SOURCE_RUNTIME;
+-	}
++	/* Counted before sending: the handler may run before pthread_kill returns. */
++	const int shared_signal = mono_threads_ml_signal_index (signum);
++	if (shared_signal >= 0)
++		mono_atomic_inc_i32 (&info->runtime_signals [shared_signal]);
+ 
+ 	const int signal_queue_ovf_retry_count G_GNUC_UNUSED = 5;
+ 	const gulong signal_queue_ovf_sleep_us G_GNUC_UNUSED = 10 * 1000; /* 10 milliseconds */
+@@ -223,6 +222,9 @@
+ 	}
+ #endif
+ 
++	if (result && shared_signal >= 0)
++		mono_atomic_dec_i32 (&info->runtime_signals [shared_signal]);
++
+ 	return result;
+ }
+ 
+--- a/src/mono/mono/utils/mono-threads-posix-signals.c
++++ b/src/mono/mono/utils/mono-threads-posix-signals.c
+@@ -192,6 +192,18 @@
+     (void*)0;
+ }
+ 
++gint
++mono_threads_ml_signal_index (gint signum)
++{
++    if (signum == suspend_signal_num)
++        return MONO_ML_SIGNAL_SUSPEND;
++    if (signum == restart_signal_num)
++        return MONO_ML_SIGNAL_RESTART;
++    if (signum == abort_signal_num)
++        return MONO_ML_SIGNAL_ABORT;
++    return -1;
++}
++
+ gboolean mono_is_registered_thread()
+ {
+     return mono_thread_info_get_small_id() != -1;
+@@ -227,38 +239,32 @@
+ 
+     THREADS_SUSPEND_DEBUG("[%p] [%d] is registered thread", mono_native_thread_id_get(), info->si_signo);
+ 
+-    int hp_save_index;
+-    gboolean shouldSaveHandler = info->si_signo == suspend_signal_num;
+-
+-    if (shouldSaveHandler)
+-        hp_save_index = mono_hazard_pointer_save_for_signal_handler ();
+-
+     MonoThreadInfo *current = mono_thread_info_current ();
+-    gboolean isSignalAuthority = !current->suspend_source_locked;
++    int index = mono_threads_ml_signal_index (info->si_signo);
++    g_assert (index >= 0);
+ 
+-    if (isSignalAuthority)
+-        current->suspend_source_locked = TRUE;
++    /*
++     * Only this thread takes from the count, and the signal is blocked while its handler runs, so check-then-decrement
++     * is safe. If an IL2CPP signal arrives between the sender's increment and its pthread_kill, the two swap roles:
++     * each runtime still gets one signal for each that was sent.
++     */
++    gboolean sentByRuntime = mono_atomic_load_i32 (&current->runtime_signals [index]) > 0;
++    if (sentByRuntime)
++        mono_atomic_dec_i32 (&current->runtime_signals [index]);
+ 
+-    switch (current->suspend_source) {
+-        case MONO_THREAD_SUSPEND_SOURCE_EXTERNAL:
+-            THREADS_SUSPEND_DEBUG("[%p] [%d] is registered, but external call assumed", mono_native_thread_id_get(), info->si_signo);
+-            melonloader_signal_handler_fallback(merged, _dummy, info, context);
+-            goto done_registered;
+-    }
+-
+-    g_assert(merged->new->sa_sigaction == suspend_signal_handler || merged->new->sa_sigaction == restart_signal_handler);
+-
+-    THREADS_SUSPEND_DEBUG("[%p] [%d] calling managed signal", mono_native_thread_id_get(), info->si_signo);
++    int hp_save_index = 0;
++    gboolean shouldSaveHandler = info->si_signo == suspend_signal_num;
+ 
+-    merged->new->sa_sigaction(_dummy, info, context);
++    if (shouldSaveHandler)
++        hp_save_index = mono_hazard_pointer_save_for_signal_handler ();
+ 
+-done_registered:
+-    if (isSignalAuthority) {
+-        current->suspend_source = MONO_THREAD_SUSPEND_SOURCE_DEFAULT;
+-        current->suspend_source_locked = FALSE;
+-        THREADS_SUSPEND_DEBUG("[%p] [%d] reset signal source", mono_native_thread_id_get(), info->si_signo);
++    if (sentByRuntime) {
++        g_assert(merged->new->sa_sigaction == suspend_signal_handler || merged->new->sa_sigaction == restart_signal_handler);
++        THREADS_SUSPEND_DEBUG("[%p] [%d] calling managed signal", mono_native_thread_id_get(), info->si_signo);
++        merged->new->sa_sigaction(_dummy, info, context);
+     } else {
+-        THREADS_SUSPEND_DEBUG("[%p] [%d] skipping resetting suspend source - not authority", mono_native_thread_id_get(), info->si_signo);
++        THREADS_SUSPEND_DEBUG("[%p] [%d] is registered, but external call assumed", mono_native_thread_id_get(), info->si_signo);
++        melonloader_signal_handler_fallback(merged, _dummy, info, context);
+     }
+ 
+     if (shouldSaveHandler)
+@@ -336,7 +342,8 @@
+ 	sigfillset (&managed_sa->sa_mask);
+ 	managed_sa->sa_flags = SA_SIGINFO | flags;
+ 
+-	ret = sigaction (signo, managed_sa, old_sa);
++	/* Only read the old action here. Installing Mono's own handler first would let a signal bypass the shared one. */
++	ret = sigaction (signo, NULL, old_sa);
+ 	g_assert (ret != -1);
+ 
+ 	t_merged_signal* merged = NULL;

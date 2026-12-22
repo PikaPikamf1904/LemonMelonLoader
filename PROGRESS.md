@@ -90,7 +90,10 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - Support module tolerates stripped `SetAsLastSibling` / `Scene.buildIndex`; its exceptions are logged as errors.
     - Legacy storage permission on Android 9/10 (was a panic); atomic first-launch file copy.
     - RemoteAPI lookup limited (10 s connect, 15 s total) instead of up to 100 s per host.
-    - Cpp2IL patch: generic method bodies read lazily, model released before interop generation (Cpp2IL runs on its own thread).
+    - Cpp2IL patch: generic method bodies read lazily, model released before interop generation
+      (own thread, `Dismantle`, `IdleStacks`).
+    - Runtime patch 0004: suspend signals shared with IL2CPP are counted; one could be lost before (GC deadlock).
+      Test `Runtime/tests/gc-suspend`.
     - New test `Runtime/tests/assembly-generation` (host Mono, NeonDrop).
     - `emulator-loop.sh` requires the first Update; an app hanging on a black screen no longer passes.
 

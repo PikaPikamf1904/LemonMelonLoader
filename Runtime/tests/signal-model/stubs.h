@@ -19,16 +19,19 @@
 #include <string.h>
 
 /* ---- MonoThreadInfo stub: only fields used by the extracted functions ---- */
+enum {
+    MONO_ML_SIGNAL_SUSPEND = 0,
+    MONO_ML_SIGNAL_RESTART = 1,
+    MONO_ML_SIGNAL_ABORT = 2,
+    MONO_ML_SIGNAL_COUNT = 3
+};
+
 typedef struct MonoThreadInfo {
-    gboolean suspend_source_locked;
-    int suspend_source;
+    gint32 runtime_signals[MONO_ML_SIGNAL_COUNT];
 } MonoThreadInfo;
 
-enum {
-    MONO_THREAD_SUSPEND_SOURCE_DEFAULT = 0,
-    MONO_THREAD_SUSPEND_SOURCE_EXTERNAL = 0,
-    MONO_THREAD_SUSPEND_SOURCE_RUNTIME = 1
-};
+static gint32 mono_atomic_load_i32(volatile gint32 *p) { return __atomic_load_n(p, __ATOMIC_SEQ_CST); }
+static gint32 mono_atomic_dec_i32(volatile gint32 *p) { return __atomic_sub_fetch(p, 1, __ATOMIC_SEQ_CST); }
 
 /* ---- THREADS_SUSPEND_DEBUG: no-op ---- */
 #define THREADS_SUSPEND_DEBUG(...) ((void)0)
@@ -140,12 +143,20 @@ static gboolean mono_is_registered_thread(void)
     return mono_thread_info_get_small_id() != -1;
 }
 
+/* Runs once inside the stub suspend handler, like another thread acting right after the resume notification. */
+static void (*ml_suspend_hook)(void) = NULL;
+
 static void suspend_signal_handler(int _dummy, siginfo_t *_info, void *context)
 {
     (void)_dummy;
     (void)_info;
     (void)context;
     ml_stub_suspend_calls++;
+    if (ml_suspend_hook) {
+        void (*hook)(void) = ml_suspend_hook;
+        ml_suspend_hook = NULL;
+        hook();
+    }
 }
 
 static void restart_signal_handler(int _dummy, siginfo_t *_info, void *context)

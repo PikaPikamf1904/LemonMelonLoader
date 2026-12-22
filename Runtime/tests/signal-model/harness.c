@@ -403,6 +403,12 @@ static void baseline_prev_handler(int sig, siginfo_t *info, void *ctx)
     baseline_prev_calls++;
 }
 
+static void send_next_suspend(void)
+{
+    ml_thread_info.runtime_signals[MONO_ML_SIGNAL_SUSPEND]++;
+    raise(suspend_signal_num); /* blocked until the running handler returns */
+}
+
 static void baseline_child(void)
 {
     int signo;
@@ -435,8 +441,8 @@ static void baseline_child(void)
     /* registered thread: wrapper should call the stub Mono handler */
     ml_small_id = 42;
     ml_current_info = &ml_thread_info;
-    ml_thread_info.suspend_source = MONO_THREAD_SUSPEND_SOURCE_RUNTIME;
-    ml_thread_info.suspend_source_locked = FALSE;
+    memset(&ml_thread_info, 0, sizeof(ml_thread_info));
+    ml_thread_info.runtime_signals[MONO_ML_SIGNAL_SUSPEND] = 1;
     baseline_prev_calls = 0;
     ml_stub_suspend_calls = 0;
     ml_stub_restart_calls = 0;
@@ -445,6 +451,26 @@ static void baseline_child(void)
            (int)ml_stub_suspend_calls, (int)ml_stub_restart_calls,
            (int)baseline_prev_calls);
     if (!(ml_stub_suspend_calls == 1 && baseline_prev_calls == 0))
+        ok = 0;
+
+    /* the next collection's signal is sent while the handler still runs: it must not be taken for an external one */
+    ml_thread_info.runtime_signals[MONO_ML_SIGNAL_SUSPEND] = 1;
+    ml_suspend_hook = send_next_suspend;
+    baseline_prev_calls = 0;
+    ml_stub_suspend_calls = 0;
+    raise(signo);
+    printf("[T-baseline] signal sent during the handler: stub suspend handler calls=%d (want 2), previous handler calls=%d\n",
+           (int)ml_stub_suspend_calls, (int)baseline_prev_calls);
+    if (!(ml_stub_suspend_calls == 2 && baseline_prev_calls == 0))
+        ok = 0;
+
+    /* registered thread, nothing sent by this runtime: an external (IL2CPP) signal */
+    baseline_prev_calls = 0;
+    ml_stub_suspend_calls = 0;
+    raise(signo);
+    printf("[T-baseline] external signal on a registered thread: stub suspend handler calls=%d, previous handler calls=%d (want 1)\n",
+           (int)ml_stub_suspend_calls, (int)baseline_prev_calls);
+    if (!(ml_stub_suspend_calls == 0 && baseline_prev_calls == 1))
         ok = 0;
 
     /* unregistered thread: wrapper should call the previous handler */

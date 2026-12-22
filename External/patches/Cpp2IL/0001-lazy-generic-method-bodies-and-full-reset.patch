@@ -1,3 +1,89 @@
+diff --git a/Cpp2IL.Core/Cpp2IlApi.cs b/Cpp2IL.Core/Cpp2IlApi.cs
+index ca67c48..6f52333 100644
+--- a/Cpp2IL.Core/Cpp2IlApi.cs
++++ b/Cpp2IL.Core/Cpp2IlApi.cs
+@@ -121,6 +121,7 @@ public static class Cpp2IlApi
+ 
+         LibCpp2IlMain.Reset();
+ 
++        CurrentAppContext?.Dismantle();
+         CurrentAppContext = null;
+     }
+ 
+diff --git a/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
+index 5c5bf7d..c2a5d90 100644
+--- a/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
++++ b/Cpp2IL.Core/Model/Contexts/ApplicationAnalysisContext.cs
+@@ -273,4 +273,50 @@ public class ApplicationAnalysisContext : ContextWithDataStorage
+     }
+ 
+     public IEnumerable<TypeAnalysisContext> AllTypes => Assemblies.SelectMany(a => a.Types);
++
++    /// <summary>
++    /// Takes the model apart once it is no longer needed. Every object in it leads to every other one, so a single stray
++    /// reference keeps all of it alive, and a garbage collector that scans stacks conservatively (Mono) finds stray
++    /// references. Afterwards such a reference keeps only a few objects. The context is unusable after this call.
++    /// </summary>
++    internal void Dismantle()
++    {
++        foreach (var assembly in Assemblies)
++        {
++            foreach (var type in assembly.Types)
++            {
++                if (type.GetExtraData<AsmResolver.DotNet.TypeDefinition>("AsmResolverType") is { } output)
++                {
++                    output.Methods.Clear();
++                    output.Fields.Clear();
++                    output.Properties.Clear();
++                    output.Events.Clear();
++                    output.NestedTypes.Clear();
++                    output.CustomAttributes.Clear();
++                }
++
++                type.Methods.ForEach(m => m.ClearExtraData());
++                type.Fields.ForEach(f => f.ClearExtraData());
++                type.Properties.ForEach(p => p.ClearExtraData());
++                type.Events.ForEach(e => e.ClearExtraData());
++                type.ClearExtraData();
++                type.Methods.Clear();
++                type.Fields.Clear();
++                type.Properties.Clear();
++                type.Events.Clear();
++                type.NestedTypes.Clear();
++            }
++
++            assembly.GetExtraData<AsmResolver.DotNet.AssemblyDefinition>("AsmResolverAssembly")?.ManifestModule?.TopLevelTypes.Clear();
++            assembly.ClearExtraData();
++            assembly.ClearTypes();
++        }
++
++        Assemblies.Clear();
++        AssembliesByName.Clear();
++        AssembliesByImageDefinition.Clear();
++        MethodsByAddress.Clear();
++        ConcreteGenericMethodsByRef.Clear();
++        ClearExtraData();
++    }
+ }
+diff --git a/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs
+index a04f496..afb11bf 100644
+--- a/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs
++++ b/Cpp2IL.Core/Model/Contexts/AssemblyAnalysisContext.cs
+@@ -155,6 +155,14 @@ public class AssemblyAnalysisContext : HasCustomAttributesAndName
+ 
+     public override AssemblyAnalysisContext CustomAttributeAssembly => this;
+ 
++    internal void ClearTypes()
++    {
++        Types.Clear();
++        TypesByName.Clear();
++        TypesByDefinition.Clear();
++        GenericInstanceTypesByIl2CppType.Clear();
++    }
++
+     private readonly Dictionary<string, TypeAnalysisContext> TypesByName = new();
+ 
+     private readonly Dictionary<Il2CppTypeDefinition, TypeAnalysisContext> TypesByDefinition = new();
 diff --git a/Cpp2IL.Core/Model/Contexts/ConcreteGenericMethodAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/ConcreteGenericMethodAnalysisContext.cs
 index 884582b..4e4705e 100644
 --- a/Cpp2IL.Core/Model/Contexts/ConcreteGenericMethodAnalysisContext.cs
@@ -17,6 +103,19 @@ index 884582b..4e4705e 100644
      private static AssemblyAnalysisContext ResolveDeclaringAssembly(Cpp2IlMethodRef methodRef, ApplicationAnalysisContext context)
      {
          return context.ResolveContextForAssembly(methodRef.DeclaringType.DeclaringAssembly)
+diff --git a/Cpp2IL.Core/Model/Contexts/ContextWithDataStorage.cs b/Cpp2IL.Core/Model/Contexts/ContextWithDataStorage.cs
+index 37e064d..ae028cb 100644
+--- a/Cpp2IL.Core/Model/Contexts/ContextWithDataStorage.cs
++++ b/Cpp2IL.Core/Model/Contexts/ContextWithDataStorage.cs
+@@ -16,6 +16,8 @@ public abstract class ContextWithDataStorage
+     /// <param name="value">The value to store against the provided key. Must be of a nullable type.</param>
+     public void PutExtraData<T>(string key, T value) where T : class => _dataStorage[key] = value;
+ 
++    internal void ClearExtraData() => _dataStorage.Clear();
++
+     /// <summary>
+     /// Attempt to retrieve the data that was previously associated with the given key from this context.
+     ///
 diff --git a/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs b/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs
 index 6422da0..fc7535e 100644
 --- a/Cpp2IL.Core/Model/Contexts/MethodAnalysisContext.cs

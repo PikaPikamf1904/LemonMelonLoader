@@ -9,6 +9,7 @@ import re
 import sys
 
 FUNCTIONS = [
+    "mono_threads_ml_signal_index",
     "melonloader_signal_handler_fallback",
     "ml_v2_signal_generic_handler",
     "signal_add_handler",

@@ -17,7 +17,7 @@ Logger.ErrorLog += (l, s) => Console.WriteLine($"ERROR [{s}] {l.TrimEnd()}");
 string binary = args[0], dummyDir = Path.Combine(args[3], "dummy"), interopDir = Path.Combine(args[3], "interop");
 Directory.CreateDirectory(interopDir);
 
-// On its own thread: Mono scans stacks conservatively, and a stale slot in Main would keep the model alive.
+// The same steps as Packages/Cpp2IL.cs: on its own thread, whose stack disappears with it, then collected.
 WeakReference model = null!;
 var dump = new Thread(() =>
 {
@@ -37,6 +37,9 @@ var dump = new Thread(() =>
 dump.Start();
 dump.Join();
 Step("Cpp2IL dump written");
+MelonLoader.Il2CppAssemblyGenerator.IdleStacks.CollectUntilReleased(model);
+Step(model.IsAlive ? "the Cpp2IL model is still referenced after ResetInternalState" : "Cpp2IL model was released");
+bool released = !model.IsAlive;
 
 var resolver = new Resolver();
 var source = Directory.GetFiles(dummyDir, "*.dll")
@@ -49,20 +52,10 @@ Il2CppInteropGenerator.Create(new GeneratorOptions
     }).AddInteropAssemblyGenerator().Run();
 Step("interop assemblies written");
 
-// Checked here, not right after the reset: idle pool workers keep stale references on their (conservatively scanned)
-// stacks until they time out after 20 s.
-for (int i = 0; i < 30 && model.IsAlive; i++)
-{
-    GC.Collect();
-    GC.WaitForPendingFinalizers();
-    if (model.IsAlive) Thread.Sleep(1000);
-}
-Step(model.IsAlive ? "the Cpp2IL model is still referenced after ResetInternalState" : "Cpp2IL model was released");
-
 string[] required = ["Il2Cppmscorlib", "Il2CppSystem", "UnityEngine.CoreModule", "Assembly-CSharp"];
 var missing = required.Where(n => !File.Exists(Path.Combine(interopDir, n + ".dll"))).ToArray();
 int written = Directory.GetFiles(interopDir, "*.dll").Length;
-bool ok = missing.Length == 0 && written == source.Count && !model.IsAlive;
+bool ok = missing.Length == 0 && written == source.Count && released;
 Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: {source.Count} assemblies dumped, {written} interop assemblies" +
                   (missing.Length > 0 ? "; missing " + string.Join(", ", missing) : ""));
 return ok ? 0 : 1;
