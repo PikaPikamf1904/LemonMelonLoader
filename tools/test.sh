@@ -16,6 +16,7 @@ tools/apk/test-check-game-libs.sh
 tools/device/test-device-tools.sh
 tools/device/test-emulator-loop.sh
 tools/device/test-emulator-scenario.sh
+tools/device/test-run-tablet-tests.sh
 tools/perf/test-compare-sessions.sh
 tools/perf/test-emulator-metrics.sh
 tools/perf/test-compare-apks.sh

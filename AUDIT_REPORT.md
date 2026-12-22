@@ -53,6 +53,11 @@ Impact: H/M/L. Complexity of the fix: H/M/L. Confidence that the finding is corr
 | 20 | Il2CppInterop's trampolines passed structs as on 64-bit Windows. On ARM64 a hook on a method with a small struct, a `Vector3` or a large struct result read the wrong registers. | H | M | H (AAPCS64; layout tests on the host) | **Fixed** in `External/patches/Il2CppInterop` (`6f68519`) |
 | 21 | Injected classes with reference fields were allocated as pointer-free memory, so the collector could free what only they refer to; array and field stores skipped the write barrier of the incremental collector. | H | M | H for the code, M for how often it happens | **Fixed** in the same patch |
 | 22 | Every launch loaded the generator and waited for its web service, even with finished assemblies. | M | M | H | **Fixed** (`bc71fa0`), opt-out `--melonloader.agfalwayscheck` |
+| 23 | Launch options were unreachable on Android (an app has no command line), so none of the opt-outs could be used on a device. | M | L | H | **Fixed**: `LaunchOptions.txt` next to `Mods`, read by Bootstrap and MelonLoader |
+| 24 | Loader files were copied out of the APK by file time only: installing an older or parallel build over a newer one ran a mix of both. A failed read was taken for the end of the file. | H | L | H (code; seen while preparing the A/B benchmark) | **Fixed**: every installation copies everything once (`asset_state.rs`) |
+| 25 | Closing the app while assemblies were being *re*generated left the old hash in place; the next launch took the emptied folder for complete. | H | L | H (code) | **Fixed**: the hash is cleared first; an empty folder also counts as missing |
+| 26 | A web service that accepts the connection but never answers held Unity's thread for 100 s. | M | L | H (HttpClient default) | **Fixed**: 12 s per host |
+| 27 | Preferences are saved on quit. Android can end an app in the background without that, so changes a mod did not save itself are lost. | L-M | M | M | Open: needs `OnApplicationPause` in the support module and a device to test it |
 
 ## Native-to-managed costs (per frame, IL2CPP)
 
@@ -63,7 +68,7 @@ add their own transitions; utilities in `Performance/` are pure managed code and
 
 ## What the audit could not verify
 
-- Speed and memory on a device (TABLET_BENCHMARK.md). The user reports that NeonDrop (Unity 6000.4, metadata v39) is
+- Speed and memory on a device (TABLET_TESTING.md). The user reports that NeonDrop (Unity 6000.4, metadata v39) is
   playable on a tablet with an earlier build; no logs or measurements came with that.
 - Unity versions other than NeonDrop's, and BTD6.
 - Cost of `SiblingFix` before and after on device.

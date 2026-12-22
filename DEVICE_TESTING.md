@@ -57,7 +57,8 @@ playable on the tablet.
    `Latest.log` should have no `HarmonyException` and no `Failed to patch Il2CppInterop` line.
    After a crash, also send `native-crash.log`, `previous-exit-info.txt` and `previous-logcat.txt` from the same folder
    (written on the next launch). Also say what you saw on screen and the Android version.
-   Launch options `--melonloader.nostartupoverlay` and `--melonloader.nostartupwatchdog` turn the panel and the watchdog
+   Launch options go into `LaunchOptions.txt` next to `Mods`, one per line (builds after b18bd38; earlier builds cannot read any
+   on Android). `--melonloader.nostartupoverlay` and `--melonloader.nostartupwatchdog` turn the panel and the watchdog
    off, `--melonloader.nohosttrace` and `--melonloader.nocrashreport` turn the trace and the crash reporter
    off, and `--melonloader.legacyil2cpphookfinders` restores Il2CppInterop's original hook finders (not needed for
    normal testing).

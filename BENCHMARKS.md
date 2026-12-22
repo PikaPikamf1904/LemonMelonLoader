@@ -112,7 +112,7 @@ time, so the log file still reflects each line immediately.
 single emulated core (DEVICE_TESTING.md, "Emulator without KVM"), so b18bd38 never got to run. One older observation, a single
 cached launch of b260b8c in the emulator, is a guide to where time goes, not a benchmark: 126 s to the first frame, 17 s of
 it waiting for the generator's web service, which a launch now skips when its assemblies are already checked. The comparison
-is prepared for a tablet: TABLET_BENCHMARK.md.
+is prepared for a tablet: TABLET_TESTING.md.
 
 ## Not measured
 

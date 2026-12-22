@@ -110,7 +110,7 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - Startup: generation stamp, startup timeline; generator-only patches load only with the generator.
     - HTTPS certificates of downloads are verified (they were all accepted before).
     - Mod Helper port: 29 patch classes install only when a mod uses their hook; hotkeys cached; `AUDIT.md` with dead-code table.
-    - FRAMEWORK_COMPARISON.md; emulator stages `structs`, `https`, `quit`, `soak`; `compare-apks.sh` and TABLET_BENCHMARK.md.
+    - FRAMEWORK_COMPARISON.md; emulator stages `structs`, `https`, `quit`, `soak`; `compare-apks.sh` and TABLET_TESTING.md.
 
 ## Open blockers
 

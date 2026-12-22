@@ -20,7 +20,7 @@ until the owner approves a push). See PROGRESS.md for the commit list.
 - Startup: with assemblies already generated and checked, a launch skips loading the generator and asking its web service
   (`GenerationStamp`, opt-out `--melonloader.agfalwayscheck`). `Latest.log` has a `[Startup] managed timeline` line.
 - HTTPS: the generator's downloads accepted **any** certificate. Now they are checked against Android's roots (`AndroidTrust`).
-- Before/after on a tablet: TABLET_BENCHMARK.md. What has been measured where: BENCHMARKS.md.
+- Before/after on a tablet: TABLET_TESTING.md. What has been measured where: BENCHMARKS.md.
 - **None of this round's loader changes has run on Android.** The emulator stopped booting (DEVICE_TESTING.md). First thing to do
   on a tablet or a faster emulator: the clean install of b18bd38, then stages `structs`, `https`, `quit`, `compat`, `soak`.
 - Lesson: one emulated core cannot boot Android while the host is busy. Android's watchdog then restarts the system, shared storage

@@ -72,7 +72,7 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _: *mut c_void) -> jint {
     log!("JNI initialized!");
     crate::utils::crash_capture::log_thread("JNI_OnLoad");
 
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = crate::melonenv::args();
     if crate::utils::crash_format::crash_report_enabled(&args) {
         let dir = paths::BASE_DIR.clone().join("MelonLoader");
         crate::utils::crash_capture::install_signal_reporter(&dir);
@@ -85,9 +85,9 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _: *mut c_void) -> jint {
     crate::utils::startup_monitor::start(&env, &paths::BASE_DIR.clone().join("MelonLoader"), melonloader_get_unity_player_class());
     crate::utils::crash_capture::checkpoint("Copying MelonLoader and .NET files (first launch)");
     let lemon_patch_date = get_apk_modification_date(&mut env).unwrap();
-    copy_melonloader_data(&mut env, lemon_patch_date).unwrap();
-
-    log!("APK assets copied!");
+    if copy_melonloader_data(&mut env, lemon_patch_date).unwrap() {
+        log!("APK assets copied!");
+    }
     crate::utils::crash_capture::checkpoint("JNI_OnLoad done");
 
     catch_unwind(|| JNI_VERSION_1_6).unwrap_or(INVALID_JNI_VERSION)

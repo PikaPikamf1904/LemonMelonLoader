@@ -66,7 +66,7 @@ pub fn line(text: &str) {
 
 /// Called from JNI_OnLoad (Java main thread), after the log directory exists.
 pub fn start(env: &JNIEnv, dir: &Path, unity_player: *mut c_void) {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = crate::melonenv::args();
     let (overlay, watchdog) = (st::overlay_enabled(&args), st::watchdog_enabled(&args));
     if !overlay && !watchdog {
         return;

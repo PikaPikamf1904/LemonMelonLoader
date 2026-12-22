@@ -47,6 +47,10 @@ namespace MelonLoader.InternalUtils
             File.Move(temporary, path, true); // never a half-written stamp
         }
 
+        /// <summary>Whether there is no finished result for this game library: another hash, or the files are gone.</summary>
+        internal static bool IsMissing(string savedHash, string currentHash, string assembliesFolder)
+            => string.IsNullOrEmpty(savedHash) || savedHash != currentHash || Files(assembliesFolder).Length == 0;
+
         internal static void Delete(string generatorFolder) => File.Delete(Path.Combine(generatorFolder, FileName));
 
         private static string Identity(string generatorFolder, string assembliesFolder, string unityVersion)

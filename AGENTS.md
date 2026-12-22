@@ -40,7 +40,7 @@ version; HANDOFF.md has current state and next steps.
 |---|---|
 | Startup flow | `Rust/Bootstrap/src/core_android.rs`, `hooks/init_hook/il2cpp.rs`, `base_assembly/dotnet.rs` |
 | Per-frame dispatch | `Dependencies/SupportModules/Component.cs`, `MelonLoader/Melons/Events/MelonEvent.cs` |
-| Launch options | `MelonLoader/MelonLaunchOptions.cs` |
+| Launch options | `MelonLoader/MelonLaunchOptions.cs`; on Android from `LaunchOptions.txt` next to `Mods` |
 | Performance library | `Performance/MelonLoader.Performance/` (ARCHITECTURE.md) |
 | BTD6 mods: what is proven, matrix, test plan | BTD6_ANDROID.md, `Compat/` |
 | Will a mod work on Android? | `tools/mod-compat/run.sh --refs <Il2CppAssemblies> MOD.dll...` |

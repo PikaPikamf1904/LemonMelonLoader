@@ -83,6 +83,18 @@ namespace MelonLoader.Performance.Tests
 
             Assert.Equal("7", MelonLaunchOptions.InternalArguments["melonloader.maxlogs"]);
 
+            // Android has no command line, so options come from a file. A missing file changes nothing.
+            string file = System.IO.Path.GetTempFileName();
+            System.IO.File.WriteAllText(file, "\uFEFF# comment\r\n\r\n--melonloader.maxlogs=5\r\n --melonloader.agfalwayscheck \n");
+            t.GetMethod("AddFile", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { file + ".missing" });
+            Assert.Equal(12, MelonLaunchOptions.CommandLineArgs.Length);
+            t.GetMethod("AddFile", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { file });
+            System.IO.File.Delete(file);
+            t.GetMethod("Load", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            Assert.Equal(5, MelonLaunchOptions.Logger.MaxLogs);
+            Assert.True(MelonLaunchOptions.Il2CppAssemblyGenerator.AlwaysCheck);
+            t.GetNestedType("Il2CppAssemblyGenerator").GetProperty("AlwaysCheck").SetValue(null, false);
+
             // Reset the process-wide flag so other tests see defaults.
             t.GetNestedType("Core").GetProperty("LegacyFrameCallbacks").SetValue(null, false);
         }

@@ -51,7 +51,7 @@ Mods that unlock purchases, edit profiles or give currency are out of scope and 
 | Windows libraries inside mods, kernel32/user32 calls, registry, WinForms, `System.Drawing` | No such library or API on Android. The call throws `DllNotFoundException` or `PlatformNotSupportedException`; the game keeps running if the mod catches it |
 | Starting programs, opening folders | Android apps cannot start other programs this way |
 | `\` in paths | An ordinary character on Android, so files get odd names in the wrong folder |
-| `Environment.GetCommandLineArgs()` | Empty in the emulator; launch options come from a file |
+| `Environment.GetCommandLineArgs()` | Empty in the emulator; the loader's launch options come from `LaunchOptions.txt` next to `Mods`, one per line |
 | `OperatingSystem.IsAndroid()` | False in this .NET build. Use `MelonUtils.CurrentPlatform` |
 | Classes the Android build stripped or lacks | Unknown until assemblies are generated from the Android game |
 

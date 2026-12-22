@@ -61,6 +61,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 
         private static readonly TimeSpan ContactTimeLimit = TimeSpan.FromSeconds(15);
 
+        // Connecting has its own limit; this one ends a server that accepts the connection and then stays silent.
+        private static readonly TimeSpan AnswerTimeLimit = TimeSpan.FromSeconds(12);
+
         private static void ContactHosts()
         {
             if ((HostList == null) || (HostList.Count <= 0))
@@ -85,7 +88,8 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                 string Response = null;
                 try
                 {
-                    var result = Core.webClient.GetAsync(info.URL).Result;
+                    using var limit = new System.Threading.CancellationTokenSource(AnswerTimeLimit);
+                    var result = Core.webClient.GetAsync(info.URL, limit.Token).Result;
                     result.EnsureSuccessStatusCode();
                     Response = result.Content.ReadAsStringAsync().Result;
                 }

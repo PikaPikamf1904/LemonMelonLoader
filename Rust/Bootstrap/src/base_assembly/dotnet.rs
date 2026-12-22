@@ -54,7 +54,7 @@ fn log_host_diagnostics(dotnet_path: &std::path::Path, runtime_dir: &std::path::
     use utils::host_diag;
 
     let trace_file = melonenv::paths::BASE_DIR.clone().join("MelonLoader").join("hostfxr-trace.log");
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = crate::melonenv::args();
     if host_diag::should_enable_trace(&args, std::env::var("COREHOST_TRACE").ok().as_deref()) {
         let _ = std::fs::remove_file(&trace_file); // hostfxr appends; keep only this run
         for (key, value) in host_diag::trace_env(&trace_file) {
@@ -226,7 +226,7 @@ pub fn start() -> Result<(), DynErr> {
 ///
 /// Opt out with `--melonloader.nomonosignalchaining` (restores Mono's default). Returns whether chaining was set.
 fn enable_mono_signal_chaining() -> bool {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = crate::melonenv::args();
     if !utils::host_diag::should_enable_mono_signal_chaining(&args) {
         crate::log!("[Dotnet] Mono signal chaining left at Mono's default (--melonloader.nomonosignalchaining)");
         return false;

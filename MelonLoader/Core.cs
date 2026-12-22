@@ -35,6 +35,7 @@ namespace MelonLoader
             MelonEnvironment.GameRootDirectory = runtimeDirInfo.Parent!.Parent!.FullName;
             MelonEnvironment.PackageName = BootstrapInterop.NativeGetPackageName();
 
+            MelonLaunchOptions.AddFile(Path.Combine(MelonEnvironment.MelonBaseDirectory, MelonLaunchOptions.FileName));
             MelonLaunchOptions.Load();
             MelonLogger.Setup();
 

@@ -8,6 +8,7 @@ cat > "$T/adb" <<'FAKE'
 #!/usr/bin/env bash
 n() { local c; c=$(($(cat "$FAKE/$1" 2>/dev/null || echo 0) + 1)); echo $c > "$FAKE/$1"; echo $c; }
 echo "$*" >> "$FAKE/log"
+[ "$1" != -s ] || shift 2
 case "$1" in
   get-state) echo device ;;
   exec-out) if [ -n "${FROZEN:-}" ]; then echo same; else n shot; fi ;;
@@ -37,7 +38,7 @@ FAKE
 chmod +x "$T/adb"; touch "$T/ADependent.dll" "$T/FixtureStructs.dll" "$T/FixtureHttps.dll" "$T/LemonDiagnostics.dll" "$T/a.apk" "$T/PerformanceMonitorMod.dll" "$T/MelonLoader.Performance.dll"
 run() { # stage; environment selects the fault
   rm -rf "$T/st"; mkdir "$T/st"
-  RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" --minutes 3 >"$T/txt" 2>&1
+  RUN_SCRIPT="$RUN" FAKE="$T/st" ADB="$T/adb" SCENARIO_SLEEP=true "$RUN" "$1" --apk "$T/a.apk" --mods "$T" --fixtures "$T" --out "$T/out" --minutes 3 ${EXTRA_ARGS:-} >"$T/txt" 2>&1
 }
 expect() { local want="$1" name="$2" text="$3" rc="$4"; [ "$rc" = "$want" ] && grep -q "$text" "$T/txt" && ok "$name" || bad "$name rc=$rc: $(cat "$T/txt")"; }
 run all; expect 0 "all stages pass" "PASS" $?
@@ -62,5 +63,11 @@ UNSAVED=1 run quit; expect 1 "unsaved preferences fail" "not saved" $?
 run soak; expect 0 "soak passes" "PASS: soak" $?
 GROW=120000 run soak; expect 1 "growing memory fails" "memory grew" $?
 NOMOD=1 run soak; expect 1 "soak: mod callbacks stopped" "OnUpdate stopped" $?
+run repeat; expect 0 "repeated launches pass" "launch 5 of 5" $?
+CRASH=1 run repeat; expect 1 "a crash during repeated launches fails" "native-crash.log exists" $?
+QEMU=0 EXTRA_ARGS="--device T1" run clean; expect 0 "a named physical device is used" "PASS: clean" $?
+grep -v "^-s T1" "$T/st/log" && bad "a command without the serial" || ok "every command names the device"
+QEMU=0 EXTRA_ARGS="--device T1" run play; expect 0 "play asks the person" "press PLAY" $?
+QEMU=0 STUCK=1 EXTRA_ARGS="--device T1" run quit; expect 1 "quit asks the person and still fails when open" "press QUIT" $?
 run bogus; expect 2 "unknown stage" "Usage" $?
 echo "passed=$pass failed=$fail"; [ "$fail" = 0 ]

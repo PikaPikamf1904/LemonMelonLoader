@@ -11,21 +11,35 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use crate::{errors::DynErr, melonenv::paths};
+use crate::{errors::DynErr, log, melonenv::paths, utils::asset_state};
 
 pub fn copy_melonloader_data(env: &mut JNIEnv, modTime: DateTime<Utc>) -> Result<bool, DynErr> {
     let base = format!("{}/", paths::BASE_DIR.clone().display());
-
-    unsafe {
-        copy_asset_to_path("MelonLoader", &base, env, modTime);
-        copy_asset_to_path(
-            "dotnet",
-            paths::get_internal_data_path()?.to_str().unwrap(),
-            env,
-            modTime,
-        );
+    let internal = paths::get_internal_data_path()?;
+    let state_file = internal.join(asset_state::STATE_FILE);
+    let installation = get_apk_path(env)?;
+    let recorded = asset_state::is_recorded(&state_file, &installation);
+    if !recorded {
+        log!("First launch of this installation; copying all loader files");
+        asset_state::forget(&state_file)?;
     }
-    Ok(true)
+
+    let complete = unsafe {
+        let loader = copy_asset_to_path("MelonLoader", &base, env, modTime, recorded);
+        copy_asset_to_path("dotnet", internal.to_str().unwrap(), env, modTime, recorded) && loader
+    };
+    if complete && !recorded {
+        asset_state::record(&state_file, &installation)?;
+    }
+    Ok(complete)
+}
+
+fn get_apk_path(env: &mut JNIEnv) -> Result<String, DynErr> {
+    let unity_class = env.find_class("com/unity3d/player/UnityPlayer")?;
+    let activity = env.get_static_field(&unity_class, "currentActivity", "Landroid/app/Activity;")?.l()?;
+    let path: JString = env.call_method(&activity, "getPackageCodePath", "()Ljava/lang/String;", &[])?.l()?.into();
+    let path = env.get_string(&path)?.into();
+    Ok(path)
 }
 
 unsafe fn copy_asset_to_path(
@@ -33,7 +47,9 @@ unsafe fn copy_asset_to_path(
     destination: &str,
     env: &mut JNIEnv,
     modTime: DateTime<Utc>,
-) {
+    recorded: bool,
+) -> bool {
+    let mut complete = true;
     let unity_class_name = "com/unity3d/player/UnityPlayer";
     let unity_class = &env
         .find_class(unity_class_name)
@@ -75,7 +91,7 @@ unsafe fn copy_asset_to_path(
     let assets_size = assets_length as usize;
 
     if assets_size == 0 {
-        copy_file(path, destination, env, modTime);
+        complete = copy_file(path, destination, env, modTime, recorded);
     } else {
         let full_path = format!("{}/{}", destination, path);
         create_directory(&full_path);
@@ -89,23 +105,24 @@ unsafe fn copy_asset_to_path(
             let asset_path = format!("{}/{}", path, asset_str);
             env.delete_local_ref(jstr).unwrap();
 
-            copy_asset_to_path(&asset_path, destination, env, modTime);
+            complete &= copy_asset_to_path(&asset_path, destination, env, modTime, recorded);
         }
     }
 
     env.delete_local_ref(path_string).unwrap();
     env.delete_local_ref(base_string).unwrap();
+    complete
 }
 
-unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateTime<Utc>) {
+/// False if the file could not be read from the APK; whatever was there before stays, and the next launch tries again.
+unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateTime<Utc>, recorded: bool) -> bool {
     let full_path = format!("{}/{}", base, filename);
-    let metadata = std::fs::metadata(&full_path);
-    if metadata.is_ok() {
-        let metadata = metadata.unwrap();
-        let fileModTime = metadata.modified().unwrap();
-        if fileModTime.duration_since(UNIX_EPOCH).unwrap().as_secs() > modTime.timestamp().try_into().unwrap() {
-            return;
-        }
+    let file_time = fs::metadata(&full_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(|t| t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    if !asset_state::needs_copy(file_time, modTime.timestamp(), recorded) {
+        return true;
     }
 
     let asset_manager = get_asset_manager(env);
@@ -116,6 +133,10 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
         filename_cstr.as_ptr(),
         ndk_sys::AASSET_MODE_UNKNOWN as i32,
     );
+    if asset.is_null() {
+        log!("[ERROR] {filename} cannot be opened in the APK");
+        return false;
+    }
     // Written under another name and renamed when complete: files newer than the patch date are never copied again, so
     // a copy cut short (the user closes the app during the long first launch) would leave a truncated file for good.
     crate::utils::startup_monitor::line(filename);
@@ -125,26 +146,33 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
     const BUFFER_SIZE: usize = 256 * 1024;
     let mut buffer = vec![0u8; BUFFER_SIZE];
 
-    loop {
+    let failed = loop {
         let bytes_read = ndk_sys::AAsset_read(
             asset,
             buffer.as_mut_ptr() as *mut std::ffi::c_void,
             BUFFER_SIZE as usize,
         );
         if bytes_read <= 0 {
-            break;
+            break bytes_read < 0;
         }
 
         output_stream
             .write_all(&buffer[0..bytes_read as usize])
             .unwrap();
-    }
+    };
 
     ndk_sys::AAsset_close(asset);
+    if failed {
+        log!("[ERROR] {filename} cannot be read from the APK");
+        drop(output_stream);
+        let _ = fs::remove_file(&partial_path);
+        return false;
+    }
 
     output_stream.flush().unwrap();
     drop(output_stream);
     fs::rename(&partial_path, &full_path).unwrap();
+    true
 }
 
 fn create_directory(path: &str) -> bool {

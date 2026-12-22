@@ -32,6 +32,17 @@ namespace MelonLoader.Performance.Tests
         [Fact] public void OtherUnityVersion() => Assert.NotNull(Read("6000.4.3f1"));
 
         [Fact]
+        public void ResultIsMissingWithoutMatchingHashOrWithoutFiles()
+        {
+            Assert.False(GenerationStamp.IsMissing("a", "a", Assemblies));
+            Assert.True(GenerationStamp.IsMissing(null, "a", Assemblies)); // also what an interrupted generation leaves
+            Assert.True(GenerationStamp.IsMissing("b", "a", Assemblies));
+            File.Delete(Path.Combine(Assemblies, "Assembly-CSharp.dll"));
+            Assert.True(GenerationStamp.IsMissing("a", "a", Assemblies));
+            Assert.True(GenerationStamp.IsMissing("a", "a", Path.Combine(_root, "nowhere")));
+        }
+
+        [Fact]
         public void GameLibraryReplacedInPlaceWithTheSameSize()
         {
             var bytes = File.ReadAllBytes(Game); bytes[299_999] = 1; File.WriteAllBytes(Game, bytes);

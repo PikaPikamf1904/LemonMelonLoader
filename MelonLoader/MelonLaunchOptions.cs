@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace MelonLoader
 {
@@ -38,6 +39,33 @@ namespace MelonLoader
             Cpp2IL.Setup();
             Il2CppAssemblyGenerator.Setup();
             Logger.Setup();
+        }
+
+        internal const string FileName = "LaunchOptions.txt";
+
+        /// <summary>
+        /// Adds the options of a text file, one per line, with a value after "="; "#" starts a comment line. Android starts
+        /// apps without a command line. Bootstrap reads the same file (launch_options.rs). Call before <see cref="Load"/>.
+        /// </summary>
+        internal static void AddFile(string path)
+        {
+            string[] lines;
+            try
+            {
+                if (!File.Exists(path))
+                    return;
+                lines = File.ReadAllLines(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return; } // start without them
+
+            var all = new List<string>(CommandLineArgs);
+            foreach (string line in lines)
+            {
+                string option = line.Trim();
+                if (option.Length > 0 && option[0] != '#')
+                    all.Add(option);
+            }
+            _cmd = all.ToArray();
         }
 
         internal static void Load()
