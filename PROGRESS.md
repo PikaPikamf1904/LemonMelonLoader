@@ -113,6 +113,10 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     - FRAMEWORK_COMPARISON.md; emulator stages `structs`, `https`, `quit`, `soak`; `compare-apks.sh` and TABLET_TESTING.md.
     - Review of the round: `asset_state.rs`, generation hash cleared first, 12 s web limit, `LaunchOptions.txt`; tablet test package.
 
+20. Mod-loading fixes and smoke test (local).
+    - Native hooks work on Android; one broken mod, class or component no longer stops the others (AUDIT_REPORT.md 29-33).
+    - `Runtime/tests/mod-loading`, `FixtureComponents`, `smoke-test.sh` with SMOKE_TEST.md.
+
 ## Open blockers
 
 - BTD6: needs an authorized build and test profile from the user. Everything about the game itself is an assumption.

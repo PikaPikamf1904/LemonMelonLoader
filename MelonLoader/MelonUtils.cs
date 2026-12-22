@@ -309,6 +309,12 @@ namespace MelonLoader
                 //Console.WriteLine(ex);
                 returnval = ex.Types; 
             }
+            catch (Exception ex) when (ex is IOException || ex is TypeLoadException || ex is BadImageFormatException)
+            {
+                // Mono reports a missing base class or interface this way instead, without the types that did load.
+                MelonLogger.Error($"Failed to get all types in assembly {asm.FullName} due to: {ex.Message}");
+                returnval = HarmonyLib.AccessTools.GetTypesFromAssembly(asm);
+            }
 
             return returnval.Where(x => (x != null) && (predicate == null || predicate(x)));
         }

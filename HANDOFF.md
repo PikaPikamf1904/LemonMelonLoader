@@ -1,6 +1,6 @@
 # Handoff
 
-Branch: `claude/dazzling-goodall-vs68os` (pushed through b6776b2, PR #1 open, not merged; later commits are local
+Branch: `claude/dazzling-goodall-vs68os` (pushed through 8aad043, PR #1 is a draft, not merged; later commits are local
 until the owner approves a push). See PROGRESS.md for the commit list.
 
 ## State
@@ -13,7 +13,15 @@ until the owner approves a push). See PROGRESS.md for the commit list.
   6.4 fixes). Run against NeonDrop in an emulator only (see "Sixth run").
 - Loader per-frame overhead reduced (callback filtering, cached SiblingFix); launch-option value parsing fixed.
 
-## Optimization round (after 834a9cb, local commits)
+## Current priority: mods that work on a device
+
+- Run `SMOKE_TEST.md` on the tablet first; it replaces the hour-long TABLET_TESTING.md until it passes. Fix what fails there, repeat.
+  Package: `tools/device/make-smoke-package.sh PATCHED.apk PACKAGE_DIR NAME` (fixtures built with `GAME_REFS`, see below).
+- Mod-loading defects fixed on the host: AUDIT_REPORT.md 29-33. Test: `Runtime/tests/mod-loading/run.sh` runs the loader's real scan,
+  patching and hook code on the device runtime. `FixtureComponents.dll` tries in NeonDrop what Mod Helper is built from.
+- A function can be hooked once: a `NativeHook` on a method that Harmony has patched is refused with an error.
+
+## Optimization round (after 834a9cb)
 
 - Il2CppInterop patch: hooks and injected classes with structs follow the ARM64 calling convention; the IL2CPP garbage
   collector sees references held by injected classes. Host-tested; test on Android with emulator stage `structs`.

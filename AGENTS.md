@@ -43,6 +43,7 @@ version; HANDOFF.md has current state and next steps.
 | Launch options | `MelonLoader/MelonLaunchOptions.cs`; on Android from `LaunchOptions.txt` next to `Mods` |
 | Performance library | `Performance/MelonLoader.Performance/` (ARCHITECTURE.md) |
 | BTD6 mods: what is proven, matrix, test plan | BTD6_ANDROID.md, `Compat/` |
+| First thing to run on a device | SMOKE_TEST.md |
 | Will a mod work on Android? | `tools/mod-compat/run.sh --refs <Il2CppAssemblies> MOD.dll...` |
 | Findings and ranking | AUDIT_REPORT.md |
 | Other frameworks: what was adopted or rejected | FRAMEWORK_COMPARISON.md |

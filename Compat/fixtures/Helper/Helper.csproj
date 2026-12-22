@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>Fixture Mod Helper</AssemblyName>
+    <AssemblyName Condition="'$(Absent)' != 'true'">Fixture Mod Helper</AssemblyName>
+    <AssemblyName Condition="'$(Absent)' == 'true'">Fixture Absent Library</AssemblyName>
   </PropertyGroup>
-  <Target Name="Rename" AfterTargets="Build">
+  <Target Name="Rename" AfterTargets="Build" Condition="'$(Absent)' != 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(OutputPath)../mods/FixtureHelper.dll" />
   </Target>
 </Project>

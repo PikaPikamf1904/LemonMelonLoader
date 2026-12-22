@@ -219,9 +219,8 @@ namespace MelonLoader.InternalUtils
                 int dependencyCount = vertex.dependencies.Count;
 
                 unloadedDependencies[i] = dependencyCount;
-                if ((dependencyCount == 0) 
-                    && !loadableMelons.ContainsKey(vertex.name))
-                    loadableMelons.Add(vertex.name, vertex);
+                if (dependencyCount == 0)
+                    loadableMelons.Add(vertex.SortKey, vertex);
             }
 
             // Perform the (reverse) topological sorting
@@ -230,8 +229,7 @@ namespace MelonLoader.InternalUtils
                 Vertex melon = loadableMelons.Values[0];
                 loadableMelons.RemoveAt(0);
 
-                if (!melon.skipLoading
-                    && !loadableMelons.ContainsKey(melon.name))
+                if (!melon.skipLoading)
                     loadedMelons.Add(melon.melon);
                 else
                     ++skippedMelons;
@@ -241,9 +239,8 @@ namespace MelonLoader.InternalUtils
                     unloadedDependencies[dependent.index] -= 1;
                     dependent.skipLoading |= melon.skipLoading;
 
-                    if ((unloadedDependencies[dependent.index] == 0)
-                        && !loadableMelons.ContainsKey(dependent.name))
-                        loadableMelons.Add(dependent.name, dependent);
+                    if (unloadedDependencies[dependent.index] == 0)
+                        loadableMelons.Add(dependent.SortKey, dependent);
                 }
             }
 
@@ -268,6 +265,9 @@ namespace MelonLoader.InternalUtils
             internal readonly List<Vertex> dependencies;
             internal readonly List<Vertex> dependents;
             internal bool skipLoading;
+
+            // Two Melons can have the same name, for example builds of one mod for different games. Neither may hide the other.
+            internal string SortKey => $"{name}\0{index:D6}";
 
             internal Vertex(int index, T melon, string name)
             {

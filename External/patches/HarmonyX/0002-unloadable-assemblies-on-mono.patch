@@ -1,0 +1,31 @@
+Mono throws a plain load error from Assembly.GetTypes when a base class or interface is missing; keep the types that did load.
+
+diff --git a/Harmony/Tools/AccessTools.cs b/Harmony/Tools/AccessTools.cs
+index f010ebd..fbe4366 100644
+--- a/Harmony/Tools/AccessTools.cs
++++ b/Harmony/Tools/AccessTools.cs
+@@ -93,6 +93,24 @@ namespace HarmonyLib
+ 				Logger.Log(Logger.LogChannel.Warn, () => $"AccessTools.GetTypesFromAssembly: assembly {assembly} => {ex}");
+ 				return ex.Types.Where(type => type is not null).ToArray();
+ 			}
++			catch (Exception ex) when (ex is System.IO.IOException || ex is TypeLoadException || ex is BadImageFormatException)
++			{
++				// Mono throws the plain load error when a base class or interface is missing, without the types that did load.
++				Logger.Log(Logger.LogChannel.Warn, () => $"AccessTools.GetTypesFromAssembly: assembly {assembly} => {ex}");
++				return GetTypesOneByOne(assembly);
++			}
++		}
++
++		private static Type[] GetTypesOneByOne(Assembly assembly)
++		{
++			var types = new List<Type>();
++			// Type definitions have the metadata tokens 0x02000001 (the module itself) and up, without gaps.
++			for (var token = 0x02000002; ; token++)
++			{
++				try { types.Add(assembly.ManifestModule.ResolveType(token)); }
++				catch (ArgumentException) { return types.ToArray(); }
++				catch (Exception ex) when (ex is System.IO.IOException || ex is TypeLoadException || ex is BadImageFormatException) { }
++			}
+ 		}
+ 
+ 		/// <summary>Enumerates all successfully loaded types in the current app domain, excluding visual studio assemblies</summary>

@@ -1,11 +1,16 @@
+#if OPTIONAL_INTEGRATION
+extern alias absent;
+#endif
 using System;
 using HarmonyLib;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(FixtureDependent.DependentMod), "Fixture Dependent", "1.0.0", "LemonLoader contributors")]
+// Both builds have the same name: the one for the other game must not hide this one.
 #if OTHER_GAME
+[assembly: MelonInfo(typeof(FixtureDependent.DependentMod), "Fixture Dependent", "1.0.0", "LemonLoader contributors, other game")]
 [assembly: MelonGame("Ninja Kiwi", "BloonsTD6")]
 #else
+[assembly: MelonInfo(typeof(FixtureDependent.DependentMod), "Fixture Dependent", "1.0.0", "LemonLoader contributors")]
 [assembly: MelonGame("MyCompany", "NeonDrop")]
 #endif
 
@@ -28,3 +33,8 @@ internal static class WorkingPatch
 {
     private static void Postfix(ref int __result) => __result = 42;
 }
+
+#if OPTIONAL_INTEGRATION
+// Its base class is missing on the device. The rest of this mod must work all the same.
+internal sealed class OptionalIntegration : absent::FixtureHelper.FixtureMod { }
+#endif

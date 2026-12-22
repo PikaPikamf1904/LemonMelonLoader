@@ -20,7 +20,7 @@ public abstract class FixtureMod : MelonMod
 
     public void ApplyPatches()
     {
-        foreach (var type in MelonAssembly.Assembly.GetTypes().Where(t => t.GetCustomAttributes().Any(a => a.GetType().Name == "HarmonyPatch")))
+        foreach (var type in HarmonyLib.AccessTools.GetTypesFromAssembly(MelonAssembly.Assembly).Where(t => t.GetCustomAttributes().Any(a => a.GetType().Name == "HarmonyPatch")))
         {
             try { HarmonyInstance.CreateClassProcessor(type).Patch(); LoggerInstance.Msg($"fixture patched {type.Name}"); }
             catch (Exception e) { LoggerInstance.Msg($"fixture skipped {type.Name}: {(e.InnerException ?? e).GetType().Name}"); }

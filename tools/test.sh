@@ -17,6 +17,7 @@ tools/device/test-device-tools.sh
 tools/device/test-emulator-loop.sh
 tools/device/test-emulator-scenario.sh
 tools/device/test-run-tablet-tests.sh
+tools/device/test-smoke-test.sh
 tools/perf/test-compare-sessions.sh
 tools/perf/test-emulator-metrics.sh
 tools/perf/test-compare-apks.sh
@@ -24,6 +25,7 @@ tools/mod-compat/test.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh
+Runtime/tests/mod-loading/run.sh
 Runtime/tests/signal-chaining/run.sh
 Runtime/tests/gc-suspend/run.sh
 Runtime/tests/assembly-generation/run.sh
