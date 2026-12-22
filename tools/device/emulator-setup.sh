@@ -121,6 +121,12 @@ prepare() {
     for p in messaging calendar deskclock email printspooler traceur contacts gallery3d music quicksearchbox camera2 \
              bluetooth stk smspush managedprovisioning providers.calendar inputmethod.latin; do
       pm disable-user --user 0 com.android.$p; done' >/dev/null 2>&1
+  # The slow boot can leave a "System UI isn't responding" dialog in front. Restarting its process closes it.
+  t=0
+  while "$A" shell dumpsys window 2>/dev/null | grep "mCurrentFocus" | grep -q "Not Responding\|Application Error"; do
+    "$A" shell 'kill $(pidof com.android.systemui)' || true; sleep 15; t=$((t + 1))
+    [ $t -lt 10 ] || { echo "ERROR: a system dialog keeps the focus" >&2; exit 1; }
+  done
   echo "ready: $("$A" shell uptime | tr -d '\r')"
 }
 
