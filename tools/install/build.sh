@@ -13,8 +13,11 @@ CORE="$ROOT/.build/apk/installer"; COMMIT=ac443fc
 [ -d "$CORE/.git" ] || git clone -q https://github.com/LemonLoader/MelonLoaderInstaller.git "$CORE"
 git -C "$CORE" checkout -q "$COMMIT"
 rm -rf "$OUT"; mkdir -p "$OUT"/{app,game,mods,more-mods,licences}
+SOURCES="$(mktemp -d "$ROOT/.build/install-src.XXXX")"; trap 'rm -rf "$SOURCES"' EXIT
 for project in "$HERE/Installer" "$ROOT/tools/pregenerate" "$ROOT/tools/mod-compat"; do
-  dotnet publish "$project" -c Release -r "$RID" --self-contained -p:InstallerDir="$CORE" -p:DebugType=none -o "$OUT/app" -v q
+  # Built from a copy: intermediate files next to the source would break the projects' own scripts.
+  copy="$SOURCES/$(basename "$project")"; cp -r "$project" "$copy"; rm -rf "$copy"/{bin,obj}
+  dotnet publish "$copy" -c Release -r "$RID" --self-contained -p:InstallerDir="$CORE" -p:DebugType=none -o "$OUT/app" -v q
 done
 cp "$PKG/installer-data/lemon-data.zip" "$OUT/app/"
 cp "$HERE"/{README.txt,install.cmd,export-logs.cmd} "$OUT/"; sed -i 's/$/\r/' "$OUT/README.txt"
