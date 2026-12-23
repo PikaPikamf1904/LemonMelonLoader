@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- Built the way released desktop mods are (net6.0, x64, against the official MelonLoader package), so running it on
+	     Android also proves that an existing mod binary loads there. -->
+	<PropertyGroup>
+		<TargetFramework>net6.0</TargetFramework>
+		<PlatformTarget>x64</PlatformTarget>
+		<LangVersion>Latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<CheckEolTargetFramework>false</CheckEolTargetFramework>
+		<OutputPath>$(SolutionDir)Output\$(Configuration)\Examples\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<DebugType>embedded</DebugType>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="LavaGang.MelonLoader" Version="0.6.6" ExcludeAssets="runtime" PrivateAssets="all" />
+		<PackageReference Include="HarmonyX" Version="2.10.2" ExcludeAssets="runtime" PrivateAssets="all" />
+		<PackageReference Include="AssetRipper.VersionUtilities" Version="1.5.0" ExcludeAssets="runtime" PrivateAssets="all" />
+	</ItemGroup>
+</Project>

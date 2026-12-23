@@ -30,15 +30,25 @@ namespace MelonLoader
             if ((typeTbl == null) || (typeTbl.Count() <= 0))
                 return;
             foreach (Type type in typeTbl)
-            {
-                object[] attTbl = type.GetCustomAttributes(typeof(RegisterTypeInIl2Cpp), false);
-                if ((attTbl == null) || (attTbl.Length <= 0))
-                    continue;
-                RegisterTypeInIl2Cpp att = (RegisterTypeInIl2Cpp)attTbl[0];
-                if (att == null)
-                    continue;
-                InteropSupport.RegisterTypeInIl2CppDomain(type, att.LogSuccess);
-            }
+                TryRegister(type, RegisterType);
+        }
+
+        /// <summary>A type that cannot be registered, for example because the game lacks its base class, must not stop the others.</summary>
+        internal static void TryRegister(Type type, Action<Type> register)
+        {
+            try { register(type); }
+            catch (Exception ex) { MelonLogger.Error($"Failed to register the type '{type.FullName}' in Il2Cpp:\n{ex}"); }
+        }
+
+        private static void RegisterType(Type type)
+        {
+            object[] attTbl = type.GetCustomAttributes(typeof(RegisterTypeInIl2Cpp), false);
+            if ((attTbl == null) || (attTbl.Length <= 0))
+                return;
+            RegisterTypeInIl2Cpp att = (RegisterTypeInIl2Cpp)attTbl[0];
+            if (att == null)
+                return;
+            InteropSupport.RegisterTypeInIl2CppDomain(type, att.LogSuccess);
         }
 
         internal static void SetReady()

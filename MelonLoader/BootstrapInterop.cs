@@ -71,10 +71,6 @@ namespace MelonLoader
 #else
         public static void NativeHookAttach(IntPtr target, IntPtr detour)
         {
-            //SanityCheckDetour is able to wrap and fix the bad method in a delegate where possible, so we pass the detour by ref.
-            if ( /*MelonDebug.IsEnabled() && */ !MelonUtils.IsUnderWineOrSteamProton())
-                return;
-
             NativeHookAttachDirect(target, detour);
             NativeStackWalk.RegisterHookAddr((ulong)target, $"Mod-requested detour of 0x{target:X} -> 0x{detour:X}");
         }

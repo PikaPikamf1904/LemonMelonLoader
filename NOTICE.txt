@@ -3,3 +3,21 @@
    
    This product contains software (https://github.com/LavaGang/MelonLoader) developed
    by Lava Gang, licensed under the Apache-2.0 license.
+
+   Additional third-party components used by the Android developer tooling (see their own licence files):
+   - Dobby (https://github.com/jmpews/Dobby, Apache-2.0), rebuilt by tools/build-dobby.sh.
+   - .NET runtime (https://github.com/dotnet/runtime, MIT, Copyright (c) .NET Foundation and Contributors), built by
+     tools/build-runtime.sh with Runtime/patches/0001-lemon-il2cpp-signal-multiplexing.patch, which is derived from
+     LemonLoader/runtime (branch il2cpp-patch, by Trevor).
+   - Capstone 4.0.2 (https://github.com/capstone-engine/capstone, BSD-3-Clause with LLVM NCSA parts), optionally built by
+     tools/build-capstone.sh; licence files are copied verbatim into any package that includes it.
+   - NeonDrop v1.0.0 (https://github.com/alitutkac/NeonDrop, MIT) is downloaded by tools/fixtures/fetch-fixture.sh as a
+     test fixture and is not redistributed in this repository or in the package.
+   - MelonLoaderInstaller (https://github.com/LemonLoader/MelonLoaderInstaller, GPL-3.0) is cloned at a pinned commit by
+     tools/apk/build-test-apk.sh to patch the test APK. It is used as a separate tool; its code is not included here.
+   - BTD Mod Helper (https://github.com/gurrenm3/BTD-Mod-Helper, GPL-3.0, by gurrenm3, doombubbles and contributors) is
+     cloned at a pinned commit by Compat/BTD-Mod-Helper/build.sh. This repository holds only a patch for it, which is
+     GPL-3.0 as well (Compat/BTD-Mod-Helper/LICENSE), and no other part of the repository uses it. Its build adds
+     NLayer (https://github.com/naudio/NLayer, MIT).
+   - Newtonsoft.Json (MIT) is part of the managed loader output, because many mods reference it.
+   - Android apksig (Apache-2.0) is downloaded from Google's Maven by tools/apk/verify-apk.sh for verification only.

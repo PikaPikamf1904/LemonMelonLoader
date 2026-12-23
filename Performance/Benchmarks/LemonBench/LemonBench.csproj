@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net8.0</TargetFramework>
+		<LangVersion>Latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<TieredPGO>true</TieredPGO>
+		<ServerGarbageCollector>false</ServerGarbageCollector>
+		<ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\MelonLoader.Performance\MelonLoader.Performance.csproj" />
+		<ProjectReference Include="..\..\..\MelonLoader\MelonLoader.csproj" SetTargetFramework="TargetFramework=net8" />
+	</ItemGroup>
+</Project>

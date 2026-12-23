@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>FixtureHttps</AssemblyName>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <Target Name="Collect" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(OutputPath)../mods" />
+  </Target>
+</Project>

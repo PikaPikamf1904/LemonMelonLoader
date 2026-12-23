@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- "A..." is loaded before the helper it needs; the other builds must be refused: one is for
+       another game, one needs a library that is not installed. -->
+  <PropertyGroup>
+    <AssemblyName Condition="'$(OtherGame)$(Absent)' == ''">ADependent</AssemblyName>
+    <AssemblyName Condition="'$(OtherGame)' == 'true'">AOtherGame</AssemblyName>
+    <AssemblyName Condition="'$(Absent)' == 'true'">AMissingLibrary</AssemblyName>
+    <DefineConstants Condition="'$(OtherGame)$(Absent)' == ''">$(DefineConstants);OPTIONAL_INTEGRATION</DefineConstants>
+    <DefineConstants Condition="'$(OtherGame)' == 'true'">$(DefineConstants);OTHER_GAME</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Condition="'$(Absent)' == 'true'" Include="Fixture Absent Library" HintPath="$(OutputPath)../Helper/Fixture Absent Library.dll" Private="false" />
+    <!-- An optional integration with a mod that is not installed. -->
+    <Reference Condition="'$(OtherGame)$(Absent)' == ''" Include="Fixture Absent Library" HintPath="$(OutputPath)../Helper/Fixture Absent Library.dll" Private="false" Aliases="absent" />
+    <Reference Condition="'$(Absent)' != 'true'" Include="Fixture Mod Helper" HintPath="$(OutputPath)../mods/FixtureHelper.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="Collect" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(OutputPath)../mods" />
+  </Target>
+</Project>

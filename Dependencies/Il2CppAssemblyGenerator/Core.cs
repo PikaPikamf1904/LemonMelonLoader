@@ -8,6 +8,7 @@ using System.Reflection;
 using JNISharp.NativeInterface;
 using MelonLoader.Il2CppAssemblyGenerator.Packages;
 using MelonLoader.Il2CppAssemblyGenerator.Packages.Models;
+using MelonLoader.InternalUtils;
 using MelonLoader.Modules;
 using MelonLoader.Utils;
 
@@ -18,6 +19,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         internal static string BasePath = null;
         internal static string GameAssemblyPath = null;
         internal static string ManagedPath = null;
+
+        // tools/pregenerate runs this generator on a computer, where there is no Android asset manager.
+        internal static Func<byte[]> ReadMetadata = () => APKAssetManager.GetAssetBytes("bin/Data/Managed/Metadata/global-metadata.dat");
 
         internal static HttpClient webClient = null;
 
@@ -37,10 +41,13 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         {
             Logger = LoggerInstance;
 
-            HttpClientHandler handler = new()
+            // Generation runs on Unity's thread before the first frame, and up to seven hosts are tried in turn. Without a
+            // connect timeout each unreachable one costs HttpClient's 100 s default, i.e. minutes of black screen when the
+            // network drops packets. Only connecting is limited; slow downloads still have the full time.
+            SocketsHttpHandler handler = new()
             {
-                ClientCertificateOptions = ClientCertificateOption.Manual,
-                ServerCertificateCustomValidationCallback = (_, _, _, _) => true
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                SslOptions = { RemoteCertificateValidationCallback = AndroidTrust.Validate }
             };
             webClient = new(handler);
             webClient.DefaultRequestHeaders.Add("User-Agent", $"{BuildInfo.Name} v{BuildInfo.Version}");
@@ -55,6 +62,27 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 #pragma warning disable IDE0051 // Remove unused private members; called via reflection
         private static int Run()
 #pragma warning restore IDE0051
+        {
+            // The next launch skips all of this while the stamp holds.
+            GenerationStamp.Delete(BasePath);
+            int result = CheckAndGenerate();
+            if (result == 0 && !MelonLaunchOptions.Il2CppAssemblyGenerator.HasOverrides)
+            {
+                try
+                {
+                    bool offline = !MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode && !RemoteAPI.Answered;
+                    GenerationStamp.Write(BasePath, MelonEnvironment.Il2CppAssembliesDirectory, UnityInformationHandler.EngineVersion.ToString(),
+                        GameAssemblyPath, DateTime.UtcNow, offline ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7));
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"The next launch will check the assemblies again: {ex.Message}");
+                }
+            }
+            return result;
+        }
+
+        private static int CheckAndGenerate()
         {
             Config.Initialize();
 
@@ -94,8 +122,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             MelonDebug.Msg($"Last GameAssembly Hash: {Config.Values.GameAssemblyHash}");
             MelonDebug.Msg($"Current GameAssembly Hash: {CurrentGameAssemblyHash = MelonUtils.ComputeSimpleSHA512Hash(GameAssemblyPath)}");
 
-            if (string.IsNullOrEmpty(Config.Values.GameAssemblyHash)
-                    || !Config.Values.GameAssemblyHash.Equals(CurrentGameAssemblyHash))
+            // Files written by another build of the generator are not up to date either: it may have fixed what they contain.
+            string currentResult = $"{CurrentGameAssemblyHash}-{typeof(global::Cpp2IL.Core.Cpp2IlApi).Module.ModuleVersionId:N}-{typeof(global::LibCpp2IL.LibCpp2IlMain).Module.ModuleVersionId:N}-{typeof(global::Il2CppInterop.Generator.Il2CppInteropGenerator).Module.ModuleVersionId:N}-{typeof(global::Il2CppInterop.Common.XrefScans.XrefInstance).Module.ModuleVersionId:N}";
+            if (GenerationStamp.IsMissing(Config.Values.GameAssemblyHash, currentResult, MelonEnvironment.Il2CppAssembliesDirectory))
                 AssemblyGenerationNeeded = true;
 
             if (!AssemblyGenerationNeeded)
@@ -104,6 +133,11 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                 return 0;
             }
             Logger.Msg("Assembly Generation Needed!");
+
+            // The user may close the app while files are replaced. Without this the next launch would find the hash of the
+            // previous result, and take the folder that was being replaced for complete.
+            Config.Values.GameAssemblyHash = ""; // null might leave the old line in the file
+            Config.Save();
 
             if (!MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode)
             {
@@ -118,6 +152,10 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     Logger.Msg("Extracted");
 
                     File.Delete(zip);
+
+                    // Otherwise the same file is downloaded again each time the stamp expires.
+                    Config.Values.GameAssemblyHash = currentResult;
+                    Config.Save();
 
                     return 0;
                 }
@@ -147,7 +185,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
 
             Logger.Msg("Assembly Generation Successful!");
             deobfuscationRegex.Save();
-            Config.Values.GameAssemblyHash = CurrentGameAssemblyHash;
+            Config.Values.GameAssemblyHash = currentResult;
             Config.Save();
 
             return 0;
@@ -170,12 +208,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     return false;
                 }
 
-                Logger.Error($"HttpRequestException while Downloading Pre-Generated Assemblies: {ex}");
+                Logger.Warning($"Pre-Generated Assemblies could not be downloaded, generating them here: {ex.GetBaseException().Message}");
                 return false;
             }
             catch (Exception ex)
             {
-                Logger.Error($"Exception while Downloading Pre-Generated Assemblies: {ex}");
+                Logger.Warning($"Pre-Generated Assemblies could not be downloaded, generating them here: {ex.GetBaseException().Message}");
                 return false;
             }
         }

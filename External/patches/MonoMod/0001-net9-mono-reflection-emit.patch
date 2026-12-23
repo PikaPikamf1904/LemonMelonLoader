@@ -1,0 +1,110 @@
+diff --git a/src/MonoMod.Core/Platforms/Runtimes/MonoRuntime.cs b/src/MonoMod.Core/Platforms/Runtimes/MonoRuntime.cs
+index 7a7fc75d..d91d02a2 100644
+--- a/src/MonoMod.Core/Platforms/Runtimes/MonoRuntime.cs
++++ b/src/MonoMod.Core/Platforms/Runtimes/MonoRuntime.cs
+@@ -210,8 +210,10 @@ namespace MonoMod.Core.Platforms.Runtimes
+         private static readonly MethodInfo _DynamicMethod_CreateDynMethod =
+             typeof(DynamicMethod).GetMethod("CreateDynMethod", BindingFlags.NonPublic | BindingFlags.Instance)!;
+ 
++        // LemonLoader: .NET 9+ Mono (dotnet/runtime) renamed the field to _mhandle; DynamicMethod.MethodHandle throws there.
+         private static readonly FieldInfo _DynamicMethod_mhandle =
+-            typeof(DynamicMethod).GetField("mhandle", BindingFlags.NonPublic | BindingFlags.Instance)!;
++            typeof(DynamicMethod).GetField("mhandle", BindingFlags.NonPublic | BindingFlags.Instance)
++            ?? typeof(DynamicMethod).GetField("_mhandle", BindingFlags.NonPublic | BindingFlags.Instance)!;
+ 
+         public RuntimeMethodHandle GetMethodHandle(MethodBase method)
+         {
+diff --git a/src/MonoMod.Utils/Cil/CecilILGenerator.cs b/src/MonoMod.Utils/Cil/CecilILGenerator.cs
+index a160c999..ab3ed7e4 100644
+--- a/src/MonoMod.Utils/Cil/CecilILGenerator.cs
++++ b/src/MonoMod.Utils/Cil/CecilILGenerator.cs
+@@ -19,18 +19,25 @@ namespace MonoMod.Utils.Cil
+     /// </summary>
+     public sealed class CecilILGenerator : ILGeneratorShim
+     {
++        // LemonLoader backport of upstream MonoMod commit 2011243901351e69b6b5da89631e01bc8eb61da5:
++        // in .NET 9+ LocalBuilder is abstract, so construct the runtime's concrete RuntimeLocalBuilder instead.
++        // CoreCLR: RuntimeLocalBuilder(int, Type, MethodInfo, bool). Mono (dotnet/runtime): RuntimeLocalBuilder(Type, ILGenerator),
++        // with the position and is_pinned fields declared on RuntimeLocalBuilder.
++        // https://github.com/dotnet/runtime/blob/f1332ab0d82ee0e21ca387cbd1c8a87c5dfa4906/src/coreclr/System.Private.CoreLib/src/System/Reflection/Emit/RuntimeLocalBuilder.cs
++        private static readonly Type t_LocalBuilder = Type.GetType("System.Reflection.Emit.RuntimeLocalBuilder") ?? typeof(LocalBuilder);
++
+         // https://github.com/Unity-Technologies/mono/blob/unity-5.6/mcs/class/corlib/System.Reflection.Emit/LocalBuilder.cs
+         // https://github.com/Unity-Technologies/mono/blob/unity-2018.3-mbe/mcs/class/corlib/System.Reflection.Emit/LocalBuilder.cs
+         // https://github.com/dotnet/coreclr/blob/master/src/System.Private.CoreLib/src/System/Reflection/Emit/LocalBuilder.cs
+         // Mono: Type, ILGenerator
+         // .NET Framework matches .NET Core: int, Type, MethodInfo(, bool)
+         private static readonly ConstructorInfo c_LocalBuilder =
+-            typeof(LocalBuilder).GetConstructors(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
++            t_LocalBuilder.GetConstructors(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+             .OrderByDescending(c => c.GetParameters().Length).First();
+         private static readonly FieldInfo? f_LocalBuilder_position =
+-            typeof(LocalBuilder).GetField("position", BindingFlags.NonPublic | BindingFlags.Instance);
++            t_LocalBuilder.GetField("position", BindingFlags.NonPublic | BindingFlags.Instance);
+         private static readonly FieldInfo? f_LocalBuilder_is_pinned =
+-            typeof(LocalBuilder).GetField("is_pinned", BindingFlags.NonPublic | BindingFlags.Instance);
++            t_LocalBuilder.GetField("is_pinned", BindingFlags.NonPublic | BindingFlags.Instance);
+ 
+         private static int c_LocalBuilder_params = c_LocalBuilder.GetParameters().Length;
+ 
+diff --git a/src/MonoMod.Utils/DynamicMethodDefinition.cs b/src/MonoMod.Utils/DynamicMethodDefinition.cs
+index 68979f22..341a422d 100644
+--- a/src/MonoMod.Utils/DynamicMethodDefinition.cs
++++ b/src/MonoMod.Utils/DynamicMethodDefinition.cs
+@@ -21,8 +21,12 @@ namespace MonoMod.Utils
+             _InitCopier();
+         }
+ 
++        // LemonLoader: .NET 9+ Mono (dotnet/runtime) renamed DynamicMethod's fields (il_info -> _dynamicILInfo,
++        // ilgen -> _ilGenerator). Without the new names this reads as "SRE stubbed out" and every DMD goes through the
++        // Cecil generator, which is not what .NET 8 Mono used.
+         internal static readonly bool _IsNewMonoSRE = PlatformDetection.Runtime is RuntimeKind.Mono
+-            && typeof(DynamicMethod).GetField("il_info", BindingFlags.NonPublic | BindingFlags.Instance) != null;
++            && (typeof(DynamicMethod).GetField("il_info", BindingFlags.NonPublic | BindingFlags.Instance) != null
++                || typeof(DynamicMethod).GetField("_dynamicILInfo", BindingFlags.NonPublic | BindingFlags.Instance) != null);
+         internal static readonly bool _IsOldMonoSRE = PlatformDetection.Runtime is RuntimeKind.Mono
+             && !_IsNewMonoSRE && typeof(DynamicMethod).GetField("ilgen", BindingFlags.NonPublic | BindingFlags.Instance) != null;
+ 
+diff --git a/src/MonoMod.Utils/MMReflectionImporter.cs b/src/MonoMod.Utils/MMReflectionImporter.cs
+index 890a8730..d3427fd4 100644
+--- a/src/MonoMod.Utils/MMReflectionImporter.cs
++++ b/src/MonoMod.Utils/MMReflectionImporter.cs
+@@ -376,17 +376,36 @@ namespace MonoMod.Utils
+                 foreach (var param in method.GetGenericArguments())
+                     methodRef.GenericParameters.Add(new GenericParameter(param.Name, methodRef));
+ 
+-            methodRef.ReturnType = _ImportReference((method as MethodInfo)?.ReturnType ?? typeof(void), methodRef);
++            // LemonLoader: keep custom modifiers in the signature, as ImportReference(FieldInfo) does. Without them a
++            // call to a C# init accessor (void modreq(IsExternalInit) set_X(...)) imports as plain void set_X(...), and
++            // a method generated through the Cecil path (the default on .NET's Mono runtime) fails to JIT with
++            // MissingMethodException.
++            var returnParam = (method as MethodInfo)?.ReturnParameter;
++            methodRef.ReturnType = _ImportModifiers(
++                _ImportReference((method as MethodInfo)?.ReturnType ?? typeof(void), methodRef),
++                returnParam?.GetRequiredCustomModifiers(), returnParam?.GetOptionalCustomModifiers(), methodRef);
+ 
+             foreach (var param in method.GetParameters())
+                 methodRef.Parameters.Add(new ParameterDefinition(
+                     param.Name,
+                     (Mono.Cecil.ParameterAttributes)param.Attributes,
+-                    _ImportReference(param.ParameterType, methodRef)
++                    _ImportModifiers(_ImportReference(param.ParameterType, methodRef),
++                        param.GetRequiredCustomModifiers(), param.GetOptionalCustomModifiers(), methodRef)
+                 ));
+ 
+             return CachedMethods[methodOrig] = methodRef;
+         }
+ 
++        private TypeReference _ImportModifiers(TypeReference typeRef, Type[]? modReqs, Type[]? modOpts, IGenericParameterProvider? context)
++        {
++            if (modReqs != null)
++                foreach (var mod in modReqs)
++                    typeRef = new RequiredModifierType(_ImportReference(mod, context), typeRef);
++            if (modOpts != null)
++                foreach (var mod in modOpts)
++                    typeRef = new OptionalModifierType(_ImportReference(mod, context), typeRef);
++            return typeRef;
++        }
++
+     }
+ }

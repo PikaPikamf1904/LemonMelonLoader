@@ -4,6 +4,7 @@ use std::ops::Deref;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
+pub mod arm64_target;
 pub mod functions;
 pub mod init_hook;
 pub mod invoke_hook;

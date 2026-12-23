@@ -27,8 +27,6 @@ namespace MelonLoader
         private static NativeLibrary.StringDelegate WineGetVersion;
         private static readonly Random RandomNumGen = new();
         private static readonly MethodInfo StackFrameGetMethod = typeof(StackFrame).GetMethod("GetMethod", BindingFlags.Instance | BindingFlags.Public);
-        private static readonly LemonSHA256 sha256 = new();
-        private static readonly LemonSHA512 sha512 = new();
 
         internal static void Setup(AppDomain domain)
         {
@@ -181,11 +179,9 @@ namespace MelonLoader
             if (!File.Exists(filePath))
                 return null;
 
-            byte[] byteHash = File.ReadAllBytes(filePath);
-            if (byteHash == null)
-                return null;
-
-            return sha256.ComputeHash(byteHash).ToString("X2");
+            // Read in pieces: game libraries have 100 MB and more. A new instance, because one cannot be used by two threads.
+            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17);
+            return new LemonSHA256().ComputeHash(stream).ToString("X2");
         }
 
         public static string ComputeSimpleSHA512Hash(string filePath)
@@ -193,11 +189,9 @@ namespace MelonLoader
             if (!File.Exists(filePath))
                 return null;
 
-            byte[] byteHash = File.ReadAllBytes(filePath);
-            if (byteHash == null)
-                return null;
-
-            return sha512.ComputeHash(byteHash).ToString("X2");
+            // Read in pieces: game libraries have 100 MB and more. A new instance, because one cannot be used by two threads.
+            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 17);
+            return new LemonSHA512().ComputeHash(stream).ToString("X2");
         }
 
         public static string ToString(this byte[] data)
@@ -308,6 +302,12 @@ namespace MelonLoader
                 MelonLogger.Error($"Failed to get all types in assembly {asm.FullName} due to: {ex.Message}", ex);
                 //Console.WriteLine(ex);
                 returnval = ex.Types; 
+            }
+            catch (Exception ex) when (ex is IOException || ex is TypeLoadException || ex is BadImageFormatException)
+            {
+                // Mono reports a missing base class or interface this way instead, without the types that did load.
+                MelonLogger.Error($"Failed to get all types in assembly {asm.FullName} due to: {ex.Message}");
+                returnval = HarmonyLib.AccessTools.GetTypesFromAssembly(asm);
             }
 
             return returnval.Where(x => (x != null) && (predicate == null || predicate(x)));

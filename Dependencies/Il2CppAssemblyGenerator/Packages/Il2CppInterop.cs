@@ -33,7 +33,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
         {
             if (Config.Values.UseInterop)
             {
-                return ExecuteInterop();
+                // On its own thread for the same reason as Cpp2IL: the game would otherwise start with its whole model
+                // (over 1 GB) still in memory.
+                bool success = false;
+                IdleStacks.Run("ML-Interop", model => success = ExecuteInterop(model));
+                Core.Logger.Msg($"Released the interop model: {GC.GetTotalMemory(false) >> 20} MB of managed memory left");
+                return success;
             }
             
             if (Execute(new string[] {
@@ -53,7 +58,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             return false;
         }
 
-        private bool ExecuteInterop()
+        private bool ExecuteInterop(WeakReference model)
         {
             Core.Logger.Msg("Reading dumped assemblies for interop generation...");
 
@@ -65,12 +70,18 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 .Select(f => f.Assembly)
                 .ToList();
             
+            model.Target = inputAssemblies.FirstOrDefault();
+
+            var unityLibs = Core.unitydependencies.LibrariesDirectoryOrNull();
+            if (unityLibs == null)
+                Core.Logger.Warning("No Unity base libraries: unstripping is skipped for this generation.");
+
             var opts = new GeneratorOptions()
             {
                 GameAssemblyPath = Core.GameAssemblyPath,
                 Source = inputAssemblies,
                 OutputDir = OutputFolder,
-                UnityBaseLibsDir = Core.unitydependencies.Destination,
+                UnityBaseLibsDir = unityLibs,
                 ObfuscatedNamesRegex = string.IsNullOrEmpty(Core.deobfuscationRegex.Regex) ? null : new Regex(Core.deobfuscationRegex.Regex),
                 Parallel = true,
                 Il2CppPrefixMode = GeneratorOptions.PrefixMode.OptOut,
@@ -78,9 +89,12 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             
             //Inform cecil of the unity base libs
             var trusted = (string) AppDomain.CurrentDomain.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
-            var allUnityDlls = string.Join(Path.PathSeparator, Directory.GetFiles(Core.unitydependencies.Destination, "*.dll", SearchOption.TopDirectoryOnly));
+            var allUnityDlls = unityLibs == null
+                ? string.Empty
+                : string.Join(Path.PathSeparator, Directory.GetFiles(unityLibs, "*.dll", SearchOption.TopDirectoryOnly));
             // var allDumpedDlls = string.Join(Path.PathSeparator, Directory.GetFiles(Core.dumper.OutputFolder, "*.dll", SearchOption.TopDirectoryOnly));
-            AppDomain.CurrentDomain.SetData("TRUSTED_PLATFORM_ASSEMBLIES", trusted + Path.PathSeparator + allUnityDlls);
+            if (allUnityDlls.Length > 0)
+                AppDomain.CurrentDomain.SetData("TRUSTED_PLATFORM_ASSEMBLIES", trusted + Path.PathSeparator + allUnityDlls);
 
             if (!string.IsNullOrEmpty(Core.deobfuscationMap.Version))
             {

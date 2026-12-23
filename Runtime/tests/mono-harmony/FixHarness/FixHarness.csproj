@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Host test, see ../README.md. References the built MelonLoader net8 output (tools/build.sh). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <LemonOut Condition="'$(LemonOut)' == ''">$(MSBuildThisFileDirectory)../../../../Output/Release/MelonLoader/net8</LemonOut>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(LemonOut)/MelonLoader.dll" />
+    <Reference Include="$(LemonOut)/0Harmony.dll" />
+    <None Include="$(LemonOut)/*.dll" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
+  </ItemGroup>
+</Project>

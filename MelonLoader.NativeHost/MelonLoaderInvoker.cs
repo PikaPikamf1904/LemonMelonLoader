@@ -13,7 +13,7 @@
             Core.Initialize();
         }
 
-        internal static void PreStart() => Core.PreStart();
-        internal static void Start() => Core.Start();
+        internal static int PreStart() => Core.PreStart();
+        internal static int Start() => Core.Start();
     }
 }

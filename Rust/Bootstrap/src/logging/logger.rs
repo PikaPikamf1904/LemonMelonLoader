@@ -46,9 +46,9 @@ macro_rules! log_path {
 pub fn init() -> Result<(), DynErr> {
     let log_file = log_path!();
 
-    if log_file.exists() {
-        std::fs::remove_file(log_file).map_err(|_| LogError::FailedToDeleteOldLog)?;
-    }
+    // Keep the previous run's log (Previous-Bootstrap.log): after a crash the user often relaunches before copying it.
+    let previous = log_file.with_file_name(crate::utils::crash_format::PREVIOUS_BOOTSTRAP_LOG);
+    crate::utils::crash_format::rotate(&log_file, &previous).map_err(|_| LogError::FailedToDeleteOldLog)?;
 
     Ok(())
 }
@@ -69,6 +69,12 @@ fn write(msg: &str) -> Result<(), DynErr> {
         .map_err(|_| LogError::FailedToWriteToLog)?;
 
     Ok(())
+}
+
+/// Appends a timestamped line to Latest-Bootstrap.log only (no console output). Used for text that already
+/// went to logcat by another route, such as the managed NativeHost's messages.
+pub fn log_file_only(message: &str) {
+    let _ = write(&format!("[{}] {}", timestamp(), message));
 }
 
 /// logs to console and file, should not be used, use the log! macro instead
@@ -96,6 +102,7 @@ pub fn log_console_file(level: LogLevel, message: &str) -> Result<(), LogError> 
         LogLevel::Error => {
             //[19:11:50.321] [ERROR] message
             let log_string = format!("[{}] [ERROR] {}", timestamp(), message);
+            crate::utils::startup_monitor::line(&log_string);
             crate::log_console!(level, "{}", message.color(constants::RED));
             write(&log_string).map_err(|_| LogError::FailedToWriteToLog)?;
         }
@@ -128,6 +135,7 @@ fn timestamp() -> String {
 
 pub unsafe fn log_console_interop(input: *const c_char) {
     let input = std::ffi::CStr::from_ptr(input).to_string_lossy();
+    crate::utils::startup_monitor::line(&input);
     crate::log_console!(LogLevel::Info, "{}", input);
 }
 

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.InteropServices;
-using Il2CppInterop.Generator.Extensions;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.Injection;
 using Il2CppInterop.Runtime.Runtime;
@@ -15,8 +14,6 @@ using Il2CppInterop.Runtime.Runtime.VersionSpecific.Type;
 using HarmonyLib;
 using System.IO;
 using MelonLoader.Utils;
-using Il2CppInterop.Generator.Contexts;
-using AsmResolver.DotNet;
 using Il2CppInterop.HarmonySupport;
 
 #pragma warning disable CS8632
@@ -31,7 +28,6 @@ namespace MelonLoader.Fixes
     {
         private static MelonLogger.Instance _logger = new("Il2CppInterop");
 
-        private static Dictionary<RewriteGlobalContext, Dictionary<string, AssemblyRewriteContext>> _assemblyLookup = new();
         private static Dictionary<IntPtr, Type> _typeLookup = new();
         private static Dictionary<string, Type> _typeNameLookup = new();
 
@@ -54,18 +50,49 @@ namespace MelonLoader.Fixes
         private static MethodInfo _fixedIsByRef;
         private static MethodInfo _get_IsByRef;
         private static MethodInfo _fixedFindAbstractMethods;
-        private static MethodInfo _emitObjectToPointer;
-        private static MethodInfo _emitObjectToPointer_Prefix;
-        private static MethodInfo _rewriteGlobalContext_AddAssemblyContext;
-        private static MethodInfo _rewriteGlobalContext_AddAssemblyContext_Postfix;
-        private static MethodInfo _rewriteGlobalContext_Dispose;
-        private static MethodInfo _rewriteGlobalContext_Dispose_Prefix;
-        private static MethodInfo _rewriteGlobalContext_GetNewAssemblyForOriginal;
-        private static MethodInfo _rewriteGlobalContext_GetNewAssemblyForOriginal_Prefix;
-        private static MethodInfo _rewriteGlobalContext_TryGetNewTypeForOriginal;
-        private static MethodInfo _rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix;
         private static MethodInfo _reportException;
         private static MethodInfo _reportException_Prefix;
+
+        internal sealed record PatchSpec(string Name, MethodBase Original, MethodInfo Prefix, MethodInfo Postfix, MethodInfo Transpiler);
+
+        private static PatchSpec[] _classInjectorPatches;
+
+        /// <summary>Installs the ClassInjector fixes. Called from Core.Start after Il2Cpp assembly generation and
+        /// before the support module injects its types. Does nothing if Install failed before preparing them.</summary>
+        internal static void InstallClassInjectorFixes()
+        {
+            var patches = _classInjectorPatches;
+            _classInjectorPatches = null;
+            if (patches != null)
+                PatchAll("Il2CppInterop ClassInjector fixes", patches);
+        }
+
+        /// <returns>The number of patches installed.</returns>
+        internal static int PatchAll(string group, IReadOnlyList<PatchSpec> patches)
+        {
+            int ok = 0;
+            foreach (var p in patches)
+            {
+                try
+                {
+                    MelonDebug.Msg($"Patching Il2CppInterop {p.Name}...");
+                    Core.HarmonyInstance.Patch(p.Original,
+                        p.Prefix != null ? new HarmonyMethod(p.Prefix) : null,
+                        p.Postfix != null ? new HarmonyMethod(p.Postfix) : null,
+                        p.Transpiler != null ? new HarmonyMethod(p.Transpiler) : null);
+                    ok++;
+                }
+                catch (Exception e)
+                {
+                    _logger.Error($"Failed to patch Il2CppInterop {p.Name}: {e}");
+                }
+            }
+            if (ok == patches.Count)
+                MelonDebug.Msg($"{group}: {ok}/{patches.Count} patches installed");
+            else
+                _logger.Warning($"{group}: {ok}/{patches.Count} patches installed");
+            return ok;
+        }
 
         internal static void Install()
         {
@@ -74,8 +101,6 @@ namespace MelonLoader.Fixes
                 Type typeType = typeof(Type);
                 Type thisType = typeof(Il2CppInteropFixes);
                 Type classInjectorType = typeof(ClassInjector);
-                Type ilGeneratorEx = typeof(ILGeneratorEx);
-                Type rewriteGlobalContextType = typeof(RewriteGlobalContext);
                 Type il2cppType = typeof(IL2CPP);
                 Type harmonySupportType = typeof(HarmonySupport);
 
@@ -113,10 +138,6 @@ namespace MelonLoader.Fixes
                 if (_convertMethodInfo == null)
                     throw new Exception("Failed to get ClassInjector.ConvertMethodInfo");
 
-                _emitObjectToPointer = ilGeneratorEx.GetMethod("EmitObjectToPointer", BindingFlags.Public | BindingFlags.Static);
-                if (_emitObjectToPointer == null)
-                    throw new Exception("Failed to get ILGeneratorEx.EmitObjectToPointer");
-
                 _injectorHelpers_AddTypeToLookup = injectorHelpersType.GetMethod("AddTypeToLookup", 
                     BindingFlags.NonPublic | BindingFlags.Static, 
                     [typeof(Type), typeof(IntPtr)]);
@@ -130,26 +151,6 @@ namespace MelonLoader.Fixes
                 _get_IsByRef = typeType.GetProperty("IsByRef", BindingFlags.Public | BindingFlags.Instance)?.GetGetMethod();
                 if (_get_IsByRef == null)
                     throw new Exception("Failed to get Type.IsByRef.get");
-
-                _rewriteGlobalContext_AddAssemblyContext = rewriteGlobalContextType.GetMethod("AddAssemblyContext", 
-                    BindingFlags.NonPublic | BindingFlags.Instance);
-                if (_rewriteGlobalContext_AddAssemblyContext == null)
-                    throw new Exception("Failed to get RewriteGlobalContext.AddAssemblyContext");
-
-                _rewriteGlobalContext_Dispose = rewriteGlobalContextType.GetMethod("Dispose",
-                    BindingFlags.Public | BindingFlags.Instance);
-                if (_rewriteGlobalContext_Dispose == null)
-                    throw new Exception("Failed to get RewriteGlobalContext.Dispose");
-
-                _rewriteGlobalContext_GetNewAssemblyForOriginal = rewriteGlobalContextType.GetMethod("GetNewAssemblyForOriginal",
-                    BindingFlags.Public | BindingFlags.Instance);
-                if (_rewriteGlobalContext_GetNewAssemblyForOriginal == null)
-                    throw new Exception("Failed to get RewriteGlobalContext.GetNewAssemblyForOriginal");
-
-                _rewriteGlobalContext_TryGetNewTypeForOriginal = rewriteGlobalContextType.GetMethod("TryGetNewTypeForOriginal",
-                    BindingFlags.Public | BindingFlags.Instance);
-                if (_rewriteGlobalContext_TryGetNewTypeForOriginal == null)
-                    throw new Exception("Failed to get RewriteGlobalContext.TryGetNewTypeForOriginal");
 
                 _reportException = detourMethodPatcherType.GetMethod("ReportException",
                     BindingFlags.NonPublic | BindingFlags.Static);
@@ -166,64 +167,26 @@ namespace MelonLoader.Fixes
                 _registerTypeInIl2Cpp_Transpiler = thisType.GetMethod(nameof(RegisterTypeInIl2Cpp_Transpiler), BindingFlags.NonPublic | BindingFlags.Static);
                 _isTypeSupported_Transpiler = thisType.GetMethod(nameof(IsTypeSupported_Transpiler), BindingFlags.NonPublic | BindingFlags.Static);
                 _convertMethodInfo_Transpiler = thisType.GetMethod(nameof(ConvertMethodInfo_Transpiler), BindingFlags.NonPublic | BindingFlags.Static);
-                _emitObjectToPointer_Prefix = thisType.GetMethod(nameof(EmitObjectToPointer_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
-                _rewriteGlobalContext_AddAssemblyContext_Postfix = thisType.GetMethod(nameof(RewriteGlobalContext_AddAssemblyContext_Postfix), BindingFlags.NonPublic | BindingFlags.Static);
-                _rewriteGlobalContext_Dispose_Prefix = thisType.GetMethod(nameof(RewriteGlobalContext_Dispose_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
-                _rewriteGlobalContext_GetNewAssemblyForOriginal_Prefix = thisType.GetMethod(nameof(RewriteGlobalContext_GetNewAssemblyForOriginal_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
-                _rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix = thisType.GetMethod(nameof(RewriteGlobalContext_TryGetNewTypeForOriginal_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
                 _reportException_Prefix = thisType.GetMethod(nameof(ReportException_Prefix), BindingFlags.NonPublic | BindingFlags.Static);
 
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.SystemTypeFromIl2CppType...");
-                Core.HarmonyInstance.Patch(_systemTypeFromIl2CppType,
-                    new HarmonyMethod(_systemTypeFromIl2CppType_Prefix), 
-                    null,
-                    new HarmonyMethod(_systemTypeFromIl2CppType_Transpiler));
+                // Each patch is installed on its own: one failure used to skip every patch after it.
+                // ClassInjector patches are deferred to InstallClassInjectorFixes (called from Core.Start once the
+                // Il2Cpp assemblies exist): Mono's JIT runs InjectorHelpers' static constructor while compiling the
+                // patched method, and that constructor needs Il2Cppmscorlib, which a first launch generates only in
+                // PreStart. A failed static constructor stays failed for the whole process.
+                _classInjectorPatches =
+                [
+                    new("ClassInjector.SystemTypeFromIl2CppType", _systemTypeFromIl2CppType, _systemTypeFromIl2CppType_Prefix, null, _systemTypeFromIl2CppType_Transpiler),
+                    new("ClassInjector.RegisterTypeInIl2Cpp", _registerTypeInIl2Cpp, null, null, _registerTypeInIl2Cpp_Transpiler),
+                    new("ClassInjector.IsTypeSupported", _isTypeSupported, null, null, _isTypeSupported_Transpiler),
+                    new("ClassInjector.RewriteType", _rewriteType, _rewriteType_Prefix, null, null),
+                    new("ClassInjector.ConvertMethodInfo", _convertMethodInfo, null, null, _convertMethodInfo_Transpiler),
+                ];
 
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.RegisterTypeInIl2Cpp...");
-                Core.HarmonyInstance.Patch(_registerTypeInIl2Cpp,
-                    null,
-                    null,
-                    new HarmonyMethod(_registerTypeInIl2Cpp_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.IsTypeSupported...");
-                Core.HarmonyInstance.Patch(_isTypeSupported,
-                    null,
-                    null,
-                    new HarmonyMethod(_isTypeSupported_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.RewriteType...");
-                Core.HarmonyInstance.Patch(_rewriteType,
-                    new HarmonyMethod(_rewriteType_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop ClassInjector.ConvertMethodInfo...");
-                Core.HarmonyInstance.Patch(_convertMethodInfo,
-                    null,
-                    null,
-                    new HarmonyMethod(_convertMethodInfo_Transpiler));
-
-                MelonDebug.Msg("Patching Il2CppInterop ILGeneratorEx.EmitObjectToPointer...");
-                Core.HarmonyInstance.Patch(_emitObjectToPointer,
-                    new HarmonyMethod(_emitObjectToPointer_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.AddAssemblyContext...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_AddAssemblyContext,
-                    null, new HarmonyMethod(_rewriteGlobalContext_AddAssemblyContext_Postfix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.Dispose...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_Dispose,
-                    new HarmonyMethod(_rewriteGlobalContext_Dispose_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.GetNewAssemblyForOriginal...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_GetNewAssemblyForOriginal,
-                    new HarmonyMethod(_rewriteGlobalContext_GetNewAssemblyForOriginal_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop RewriteGlobalContext.TryGetNewTypeForOriginal...");
-                Core.HarmonyInstance.Patch(_rewriteGlobalContext_TryGetNewTypeForOriginal,
-                    new HarmonyMethod(_rewriteGlobalContext_TryGetNewTypeForOriginal_Prefix));
-
-                MelonDebug.Msg("Patching Il2CppInterop Il2CppDetourMethodPatcher.ReportException...");
-                Core.HarmonyInstance.Patch(_reportException,
-                    new HarmonyMethod(_reportException_Prefix));
+                PatchAll("Il2CppInterop Harmony support fixes",
+                [
+                    new("Il2CppDetourMethodPatcher.ReportException", _reportException, _reportException_Prefix, null, null),
+                ]);
             }
             catch (Exception e)
             {
@@ -233,17 +196,6 @@ namespace MelonLoader.Fixes
 
         internal static void Shutdown()
         {
-            if (_assemblyLookup != null)
-            {
-                if (_assemblyLookup.Count > 0)
-                {
-                    foreach (Dictionary<string, AssemblyRewriteContext> dict in _assemblyLookup.Values)
-                        dict.Clear();
-                    _assemblyLookup.Clear();
-                }
-                _assemblyLookup = null;
-            }
-
             if (_typeLookup != null)
             {
                 if (_typeLookup.Count > 0)
@@ -304,13 +256,6 @@ namespace MelonLoader.Fixes
             return false;
         }
 
-        private static bool EmitObjectToPointer_Prefix(bool __7, ref bool __8)
-        {
-            __8 = __7;
-
-            return true;
-        }
-
         private static bool RewriteType_Prefix(Type __0, ref Type __result)
         {
             if (__0 == null)
@@ -319,107 +264,6 @@ namespace MelonLoader.Fixes
             if (__0 == typeof(void*))
             {
                 __result = __0;
-                return false;
-            }
-
-            return true;
-        }
-
-        private static void RewriteGlobalContext_AddAssemblyContext_Postfix(RewriteGlobalContext __instance,
-            AssemblyRewriteContext __1)
-        {
-            if ((__instance == null)
-                || (__1 == null)
-                || __1.OriginalAssembly == null)
-                return;
-
-            if (!_assemblyLookup.TryGetValue(__instance, out Dictionary<string, AssemblyRewriteContext> contexts)
-                || (contexts == null))
-                contexts = _assemblyLookup[__instance] = new();
-
-            string assemblyName = __1.OriginalAssembly.Name;
-            if (string.IsNullOrEmpty(assemblyName))
-                return;
-
-            contexts[assemblyName] = __1;
-            //MelonDebug.Msg($"[RewriteGlobalContext] Added: {assemblyName}");
-        }
-
-        private static bool RewriteGlobalContext_Dispose_Prefix(RewriteGlobalContext __instance)
-        {
-            if ((__instance == null)
-                || !_assemblyLookup.ContainsKey(__instance)
-                || !_assemblyLookup.Remove(__instance, out Dictionary<string, AssemblyRewriteContext> contexts)
-                || (contexts == null))
-                return true;
-
-            contexts.Clear();
-            return true;
-        }
-
-        private static bool RewriteGlobalContext_GetNewAssemblyForOriginal_Prefix(RewriteGlobalContext __instance,
-            AssemblyDefinition __0,
-            ref AssemblyRewriteContext __result)
-        {
-            if ((__instance == null)
-                || (__0 == null)
-                || !_assemblyLookup.TryGetValue(__instance, out Dictionary<string, AssemblyRewriteContext> contexts)
-                || (contexts == null))
-                return true;
-
-            string assemblyName = __0.Name;
-            if (contexts.TryGetValue(assemblyName, out __result))
-            {
-                //MelonDebug.Msg($"[RewriteGlobalContext] Found: {assemblyName}");
-                return false;
-            }
-
-            if (assemblyName.StartsWith("Il2Cpp"))
-                assemblyName = assemblyName.Remove(0, 6);
-            else
-                assemblyName = $"Il2Cpp{assemblyName}";
-
-            if (contexts.TryGetValue(assemblyName, out __result))
-            {
-                //MelonDebug.Msg($"[RewriteGlobalContext] Found: {assemblyName}");
-                return false;
-            }
-
-            return true;
-        }
-
-        private static bool RewriteGlobalContext_TryGetNewTypeForOriginal_Prefix(RewriteGlobalContext __instance,
-            TypeDefinition __0,
-            ref TypeRewriteContext? __result)
-        {
-            if ((__instance == null)
-                || (__0 == null)
-                || (__0.Module == null)
-                || (__0.Module.Assembly == null)
-                || !_assemblyLookup.TryGetValue(__instance, out Dictionary<string, AssemblyRewriteContext> contexts)
-                || (contexts == null))
-                return true;
-
-            string assemblyName = __0.Module.Assembly.Name;
-            if (string.IsNullOrEmpty(assemblyName)) 
-                return false;
-
-            AssemblyRewriteContext rewriteContext = null;
-            if (contexts.TryGetValue(assemblyName, out rewriteContext))
-            {
-                //MelonDebug.Msg($"[RewriteGlobalContext] Found: {assemblyName}");
-                __result = rewriteContext.TryGetContextForOriginalType(__0);
-                return false;
-            }
-
-            if (assemblyName.StartsWith("Il2Cpp"))
-                assemblyName = assemblyName.Remove(0, 6);
-            else
-                assemblyName = $"Il2Cpp{assemblyName}";
-            if (contexts.TryGetValue(assemblyName, out rewriteContext))
-            {
-                //MelonDebug.Msg($"[RewriteGlobalContext] Found: {assemblyName}");
-                __result = rewriteContext.TryGetContextForOriginalType(__0);
                 return false;
             }
 

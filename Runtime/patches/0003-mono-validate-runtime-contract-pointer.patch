@@ -1,0 +1,53 @@
+LemonLoader fix for dotnet/runtime v10.0.16 (MIT, Copyright (c) .NET Foundation and Contributors).
+
+Defence in depth for 0002: Mono ignores a HOST_RUNTIME_CONTRACT value that cannot be the contract's address (trailing
+garbage, zero, not pointer-aligned, or bits 48-55 set) instead of dereferencing it. A truncated tagged pointer such as
+0xb400007353583f1 fails both the alignment and the address check, so a stock (unpatched) hostpolicy no longer crashes
+coreclr_initialize. Mono only reads pinvoke_override from the contract, which hostpolicy sets for single-file bundles
+only, so ignoring a bad value changes nothing else.
+
+diff --git a/src/mono/mono/mini/monovm.c b/src/mono/mono/mini/monovm.c
+index 9d9b1ae39..c49d8e38d 100644
+--- a/src/mono/mono/mini/monovm.c
++++ b/src/mono/mono/mini/monovm.c
+@@ -183,6 +183,22 @@ install_assembly_loader_hooks (void)
+ 	mono_install_assembly_preload_hook_v2 (mono_core_preload_hook, (void*)trusted_platform_assemblies, FALSE);
+ }
+ 
++// LemonLoader: see the HOST_RUNTIME_CONTRACT case in parse_properties.
++static gboolean
++lemon_is_plausible_contract_pointer (const char *text, const char *end, unsigned long long raw)
++{
++	if (end == text || *end != '\0' || raw == 0)
++		return FALSE;
++	if (raw % sizeof (void*) != 0) // the contract is a struct of pointers
++		return FALSE;
++#if SIZEOF_VOID_P == 8
++	// User-space addresses fit in 48 bits; the top byte may hold an ARM64 pointer tag (TBI), bits 48-55 never do.
++	if ((raw & 0x00FF000000000000ULL) != 0)
++		return FALSE;
++#endif
++	return TRUE;
++}
++
+ static gboolean
+ parse_properties (int propertyCount, const char **propertyKeys, const char **propertyValues)
+ {
+@@ -207,8 +223,15 @@ parse_properties (int propertyCount, const char **propertyKeys, const char **pro
+ 		} else if (prop_len == STRING_LENGTH(HOST_PROPERTY_RUNTIME_CONTRACT) && !strncmp (propertyKeys [i], HOST_PROPERTY_RUNTIME_CONTRACT, STRING_LENGTH(HOST_PROPERTY_RUNTIME_CONTRACT))) {
+ 			// Functions in HOST_RUNTIME_CONTRACT have priority over the individual properties
+ 			// for callbacks, so we set them as long as the contract has a non-null function.
+-			struct host_runtime_contract* contract = (struct host_runtime_contract*)(uintptr_t)strtoull (propertyValues [i], NULL, 0);
+-			if (contract->pinvoke_override != NULL) {
++			char *end = NULL;
++			unsigned long long raw = strtoull (propertyValues [i], &end, 0);
++			struct host_runtime_contract* contract = (struct host_runtime_contract*)(uintptr_t)raw;
++			// LemonLoader: hostpolicy up to 10.0.x formats this pointer into a buffer one character too short, so the
++			// last hex digit of a 16-digit pointer (any tagged Android heap pointer, 0xb4...) is dropped. Dereferencing
++			// the result crashes inside coreclr_initialize. Ignore a value that cannot be the contract's address.
++			if (!lemon_is_plausible_contract_pointer (propertyValues [i], end, raw))
++				contract = NULL;
++			if (contract != NULL && contract->pinvoke_override != NULL) {
+ 				override_fn = (PInvokeOverrideFn)contract->pinvoke_override;
+ 			}
+ 		} else {

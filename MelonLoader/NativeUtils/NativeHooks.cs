@@ -110,6 +110,12 @@ namespace MelonLoader.NativeUtils
 
             IntPtr trampoline = _targetHandle;
             BootstrapInterop.NativeHookAttach((IntPtr)(&trampoline), _detourHandle);
+            if (trampoline == _targetHandle)
+            {
+                // Bootstrap leaves the address alone when it fails. A function can only be hooked once, Harmony patches included.
+                MelonLogger.Error($"Could not attach the native hook to 0x{_targetHandle.ToInt64():X}: it is already hooked or cannot be hooked. The hook will not run.");
+                return;
+            }
             _trampolineHandle = trampoline;
             
             _trampoline = (T)Marshal.GetDelegateForFunctionPointer(_trampolineHandle, typeof(T));

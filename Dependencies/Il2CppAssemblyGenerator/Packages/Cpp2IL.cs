@@ -55,7 +55,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             Logger.ErrorLog += (l, s) => Core.Logger.Error($"[{s}] {l.TrimEnd('\n')}");
             Logger.VerboseLog += (l, s) => Core.Logger.Msg($"[{s}] {l.TrimEnd('\n')}");
 
-            byte[] mdData = APKAssetManager.GetAssetBytes("bin/Data/Managed/Metadata/global-metadata.dat");
+            byte[] mdData = Core.ReadMetadata();
             string mdPath = Path.Combine(Core.BasePath, "global-metadata.dat");
             File.WriteAllBytes(mdPath, mdData);
 
@@ -72,11 +72,16 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 ProcessingLayersToRun = [ProcessingLayerRegistry.GetById("attributeinjector")],
             };
 
-            return RunCpp2IL(result);
+            // On its own thread: Mono scans stacks conservatively, so leftovers of this work on Unity's stack would keep the
+            // whole model (over 1 GB) alive while Il2CppInterop builds its own. The stack goes away with the thread.
+            bool success = false;
+            IdleStacks.Run("ML-Cpp2IL", model => success = RunCpp2IL(result, model));
+            Core.Logger.Msg($"Released the Cpp2IL model: {GC.GetTotalMemory(false) >> 20} MB of managed memory left");
+            return success;
         }
 
         // mostly copied from https://github.com/SamboyCoding/Cpp2IL/blob/development/Cpp2IL/Program.cs
-        private bool RunCpp2IL(Cpp2IlRuntimeArgs runtimeArgs)
+        private bool RunCpp2IL(Cpp2IlRuntimeArgs runtimeArgs, WeakReference model)
         {
             var executionStart = DateTime.Now;
 
@@ -114,6 +119,11 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
 
             Cpp2IlPluginManager.CallOnFinish();
 
+            // The dump is on disk now. Drop the model before Il2CppInterop builds its own: Android kills apps that use
+            // too much memory. Execute collects it once this thread has ended.
+            model.Target = Cpp2IlApi.CurrentAppContext;
+            Cpp2IlApi.ResetInternalState();
+
             File.Delete(runtimeArgs.PathToMetadata); // because we extracted it from the apk's assets folder; only purpose was this
 
             Core.Logger.Msg($"Done. Total execution time: {(DateTime.Now - executionStart).TotalMilliseconds}ms");
@@ -138,7 +148,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
                 catch (Exception e)
                 {
                     Logger.ErrorNewline($"Processing layer {processingLayer.Id} threw an exception: {e}");
-                    Environment.Exit(1);
+                    throw; // stops MelonLoader for this launch; exiting here would hang the app (see Assertion.cs)
                 }
 #endif
 

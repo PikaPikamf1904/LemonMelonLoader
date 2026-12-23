@@ -1,7 +1,17 @@
 pub mod runtime;
+pub mod dotnet_version;
+pub mod host_diag;
+pub mod crash_format;
+pub mod startup_status;
+pub mod launch_options;
 pub mod strings;
 pub mod pathbuf_impls;
 #[cfg(target_os = "android")]
 pub mod apk_asset_manager;
+pub mod asset_state;
 #[cfg(target_os = "android")]
 pub mod perm_requester;
+#[cfg(target_os = "android")]
+pub mod crash_capture;
+#[cfg(target_os = "android")]
+pub mod startup_monitor;

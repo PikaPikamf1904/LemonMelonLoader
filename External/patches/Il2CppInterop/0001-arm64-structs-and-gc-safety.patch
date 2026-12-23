@@ -1,0 +1,558 @@
+diff --git a/Il2CppInterop.Common/XrefScans/XrefScanner.cs b/Il2CppInterop.Common/XrefScans/XrefScanner.cs
+index 5201e1a..9a67e81 100644
+--- a/Il2CppInterop.Common/XrefScans/XrefScanner.cs
++++ b/Il2CppInterop.Common/XrefScans/XrefScanner.cs
+@@ -55,6 +55,65 @@ public static class XrefScanner
+         return Disassembler.Disassemble((byte*)codeStart, lengthLimit, (ulong)codeStart, Disassembler.Options.IgnoreErrors);
+     }
+ 
++    /// <summary>
++    /// The branches, calls and returns in a piece of code, in order. Everything else is skipped by looking at a few bits
++    /// of the instruction word; decoding it as well takes many times longer.
++    /// </summary>
++    internal static IEnumerable<Arm64Instruction> BranchesForAddress(IntPtr codeStart, int lengthLimit)
++    {
++        if (codeStart == IntPtr.Zero) throw new NullReferenceException(nameof(codeStart));
++        for (var offset = 0; (offset = NextBranch(codeStart, offset, lengthLimit)) >= 0; offset += 4)
++            yield return DecodeOne(codeStart + offset);
++    }
++
++    private static unsafe int NextBranch(IntPtr codeStart, int offset, int lengthLimit)
++    {
++        // "Branches, exception generating and system instructions" have 101 in bits 28 to 26.
++        for (; offset + 4 <= lengthLimit; offset += 4)
++            if ((*(uint*)(codeStart + offset) & 0x1C000000) == 0x14000000)
++                return offset;
++        return -1;
++    }
++
++    private static unsafe Arm64Instruction DecodeOne(IntPtr address)
++    {
++        foreach (var instruction in Disassembler.Disassemble(new ReadOnlySpan<byte>((void*)address, 4), (ulong)address, Disassembler.Options.IgnoreErrors))
++            return instruction;
++        return default;
++    }
++
++    private const int LongestTrustedLength = 16 * 1024;
++
++    /// <summary>
++    /// The calls and jumps out of a method, given the distance to the next known method. Unlike <see cref="XrefScanImpl"/>
++    /// it does not stop at a return: that one tests Disarm's categories as if they were flags, and so takes MOVI and MRS
++    /// for one. Jumps inside the method and calls through a register are left out, because they name no other method.
++    /// </summary>
++    internal static IEnumerable<XrefInstance> XrefScanWholeMethod(IntPtr codeStart, int length)
++    {
++        long start = (long)codeStart, end = start + length, furthestJump = start;
++        foreach (var instruction in BranchesForAddress(codeStart, length))
++        {
++            var mnemonic = instruction.Mnemonic;
++            var address = (long)instruction.Address;
++            var isCall = XrefScanUtilFinder.HasGroup(mnemonic, "AArch64_GRP_CALL");
++            if ((isCall || XrefScanUtilFinder.HasGroup(mnemonic, "AArch64_GRP_JUMP")) && mnemonic is not (Arm64Mnemonic.BLR or Arm64Mnemonic.BR))
++            {
++                var target = (long)XrefScanUtilFinder.ExtractTargetAddress(instruction);
++                if (target != 0 && (target <= start || target >= end))
++                    yield return new XrefInstance(XrefType.Method, (nint)target, (nint)address);
++                else if (!isCall)
++                    furthestJump = Math.Max(furthestJump, target);
++            }
++
++            // Code of generic instances is not in the list of methods, and up to a megabyte of it can follow a method. Then
++            // the method ends where control leaves it and no earlier jump leads further.
++            if (length > LongestTrustedLength && address >= furthestJump &&
++                (mnemonic is Arm64Mnemonic.RET or Arm64Mnemonic.BR || (mnemonic == Arm64Mnemonic.B && instruction.MnemonicConditionCode == Arm64ConditionCode.NONE)))
++                yield break;
++        }
++    }
++
+     internal static IEnumerable<XrefInstance> XrefScanImpl(IEnumerable<Arm64Instruction> decoder, bool skipClassCheck = false)
+     {
+         foreach (Arm64Instruction instruction in decoder)
+diff --git a/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs b/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
+index 535734e..13ac3e3 100644
+--- a/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
++++ b/Il2CppInterop.Common/XrefScans/XrefScannerLowLevel.cs
+@@ -6,7 +6,7 @@ public static class XrefScannerLowLevel
+ {
+     public static IEnumerable<IntPtr> JumpTargets(IntPtr codeStart, bool ignoreRetn = false, int instructions = 250)
+     {
+-        var decoder = XrefScanner.DecoderForAddress(codeStart, instructions * 4);
++        var decoder = XrefScanner.BranchesForAddress(codeStart, instructions * 4);
+ 
+         foreach (var instruction in decoder)
+         {
+diff --git a/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs b/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
+index f16a354..4fee0bf 100644
+--- a/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
++++ b/Il2CppInterop.Generator/Passes/Pass16ScanMethodRefs.cs
+@@ -61,11 +61,9 @@ public static class Pass16ScanMethodRefs
+                 var nextMethodStart = context.MethodStartAddresses.BinarySearch(address + 1);
+                 if (nextMethodStart < 0) nextMethodStart = ~nextMethodStart;
+                 var length = nextMethodStart >= context.MethodStartAddresses.Count
+-                    ? 1024 * 1024
++                    ? Math.Min(1024 * 1024, accessor.Capacity - address)
+                     : context.MethodStartAddresses[nextMethodStart] - address;
+-                foreach (var callTargetGlobal in XrefScanner.XrefScanImpl(
+-                             XrefScanner.DecoderForAddress(IntPtr.Add(gameAssemblyPtr, (int)address), (int)length),
+-                             true))
++                foreach (var callTargetGlobal in XrefScanner.XrefScanWholeMethod(IntPtr.Add(gameAssemblyPtr, (int)address), (int)length))
+                 {
+                     var callTarget = callTargetGlobal.RelativeToBase(gameAssemblyPtr + (nint)originalTypeMethod.FileOffset - (nint)originalTypeMethod.Rva);
+                     if (callTarget.Type == XrefType.Method)
+@@ -108,17 +106,13 @@ public static class Pass16ScanMethodRefs
+ 
+     private static unsafe bool FindByteSequence(nint basePtr, long length, string str)
+     {
+-        var bytes = (byte*)basePtr;
+         var sequence = Encoding.UTF8.GetBytes(str);
+-        for (var i = 0L; i < length; i++)
++        for (long i = 0, part; i < length; i += part)
+         {
+-            for (var j = 0; j < sequence.Length; j++)
+-                if (bytes[i + j] != sequence[j])
+-                    goto next;
+-
+-            return true;
+-
+-        next:;
++            part = Math.Min(length - i, 1 << 30);
++            var size = (int)Math.Min(length - i, part + sequence.Length - 1);
++            if (new ReadOnlySpan<byte>((byte*)basePtr + i, size).IndexOf(sequence) >= 0)
++                return true;
+         }
+ 
+         return false;
+diff --git a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs b/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs
+index bea2926..da87d72 100644
+--- a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs
++++ b/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.cs
+@@ -224,10 +224,10 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+             returnSize = IL2CPP.il2cpp_class_value_size(Il2CppClassPointerStore.GetNativeClassPointer(managedReturnType), ref align);
+         }
+ 
+-        var hasReturnBuffer = isReturnValueType && IsReturnBufferNeeded(returnSize);
++        var hasReturnBuffer = isReturnValueType && !TrampolineHelpers.StructsByValue && IsReturnBufferNeeded(returnSize);
+         if (hasReturnBuffer)
+         // C compilers seem to return large structs by allocating a return buffer on caller's side and passing it as the first parameter
+-        // TODO: Handle ARM
++        // AArch64 passes it in X8; TrampolineHelpers.StructsByValue covers that
+         // TODO: Check if this applies to values other than structs
+         {
+             unmanagedReturnType = typeof(IntPtr);
+@@ -273,7 +273,7 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+ 
+         if (!Original.IsStatic)
+         {
+-            EmitConvertArgumentToManaged(il, paramStartIndex - 1, Original.DeclaringType, out _);
++            EmitConvertArgumentToManaged(il, paramStartIndex - 1, Original.DeclaringType, out _, true);
+         }
+ 
+         for (var i = 0; i < managedParams.Length; ++i)
+@@ -327,6 +327,15 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+                 // Return the same pointer to the return buffer
+                 il.Emit(OpCodes.Ldarg_0);
+             }
++            else if (isReturnValueType && TrampolineHelpers.StructsByValue)
++            {
++                var nativeReturnVariable = il.DeclareLocal(unmanagedReturnType);
++                il.Emit(OpCodes.Ldloc, managedReturnVariable);
++                il.Emit(OpCodes.Ldloca, nativeReturnVariable);
++                il.Emit(OpCodes.Ldc_I4, returnSize);
++                il.Emit(OpCodes.Call, AccessTools.Method(typeof(TrampolineHelpers), nameof(TrampolineHelpers.CopyBoxedStruct)));
++                il.Emit(OpCodes.Ldloc, nativeReturnVariable);
++            }
+             else
+             {
+                 il.Emit(OpCodes.Ldloc, managedReturnVariable);
+@@ -370,11 +379,14 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+     private static void EmitConvertArgumentToManaged(ILGenerator il,
+         int argIndex,
+         Type managedParamType,
+-        out LocalBuilder variable)
++        out LocalBuilder variable,
++        bool isThis = false)
+     {
+         variable = null;
+ 
+         bool needsBoxing = managedParamType.IsSubclassOf(typeof(ValueType));
++        // On 64-bit Windows the argument already is a pointer to the struct; "this" is one everywhere
++        var loadStructAddress = Environment.Is64BitProcess && (isThis || !TrampolineHelpers.StructsByValue) ? OpCodes.Ldarg : OpCodes.Ldarga_S;
+ 
+         if (needsBoxing)
+         {
+@@ -395,7 +407,7 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+                 il.Emit(OpCodes.Call, AccessTools.Method(typeof(IL2CPP), nameof(IL2CPP.il2cpp_object_new)));
+                 var objLocal = il.DeclareLocal(typeof(IntPtr));
+                 il.Emit(OpCodes.Stloc, objLocal);
+-                il.Emit(Environment.Is64BitProcess ? OpCodes.Ldarg : OpCodes.Ldarga_S, argIndex);
++                il.Emit(loadStructAddress, argIndex);
+                 il.Emit(OpCodes.Ldloc, objLocal);
+                 il.Emit(OpCodes.Call, AccessTools.Method(typeof(IL2CPP), nameof(IL2CPP.il2cpp_object_unbox)));
+                 il.Emit(OpCodes.Ldc_I4, (int)valueSize);
+@@ -409,7 +421,7 @@ internal unsafe class Il2CppDetourMethodPatcher : MethodPatcher
+                 il.Emit(OpCodes.Conv_I);
+                 // On x64, struct is always a pointer but it is a non-pointer on x86
+                 // We don't handle byref structs on x86 yet but we're yet to encounter those
+-                il.Emit(Environment.Is64BitProcess ? OpCodes.Ldarg : OpCodes.Ldarga_S, argIndex);
++                il.Emit(loadStructAddress, argIndex);
+                 il.Emit(OpCodes.Call,
+                     AccessTools.Method(typeof(IL2CPP),
+                         nameof(IL2CPP.il2cpp_value_box)));
+diff --git a/Il2CppInterop.Runtime/DelegateSupport.cs b/Il2CppInterop.Runtime/DelegateSupport.cs
+index 5299bef..82c34ce 100644
+--- a/Il2CppInterop.Runtime/DelegateSupport.cs
++++ b/Il2CppInterop.Runtime/DelegateSupport.cs
+@@ -167,6 +167,18 @@ public static class DelegateSupport
+         {
+             bodyBuilder.Emit(OpCodes.Call, typeof(IL2CPP).GetMethod(nameof(IL2CPP.ManagedStringToIl2Cpp))!);
+         }
++        else if (TrampolineHelpers.StructsByValue && managedMethod.ReturnType.IsSubclassOf(typeof(ValueType)))
++        {
++            var boxedLocal = bodyBuilder.DeclareLocal(managedMethod.ReturnType);
++            var valueLocal = bodyBuilder.DeclareLocal(returnType);
++            uint align = 0;
++            bodyBuilder.Emit(OpCodes.Stloc, boxedLocal);
++            bodyBuilder.Emit(OpCodes.Ldloc, boxedLocal);
++            bodyBuilder.Emit(OpCodes.Ldloca, valueLocal);
++            bodyBuilder.Emit(OpCodes.Ldc_I4, IL2CPP.il2cpp_class_value_size(Il2CppClassPointerStore.GetNativeClassPointer(managedMethod.ReturnType), ref align));
++            bodyBuilder.Emit(OpCodes.Call, typeof(TrampolineHelpers).GetMethod(nameof(TrampolineHelpers.CopyBoxedStruct), BindingFlags.Static | BindingFlags.NonPublic)!);
++            bodyBuilder.Emit(OpCodes.Ldloc, valueLocal);
++        }
+         else if (!managedMethod.ReturnType.IsValueType)
+         {
+             var labelNull = bodyBuilder.DefineLabel();
+diff --git a/Il2CppInterop.Runtime/IL2CPP.cs b/Il2CppInterop.Runtime/IL2CPP.cs
+index 8953d4c..e429963 100644
+--- a/Il2CppInterop.Runtime/IL2CPP.cs
++++ b/Il2CppInterop.Runtime/IL2CPP.cs
+@@ -369,6 +369,29 @@ public static unsafe class IL2CPP
+         *(IntPtr*)targetAddress = value;
+     }
+ 
++    private static bool ourWriteBarrierMissing;
++
++    /// <summary>
++    /// Stores an object in a field or array element and tells the incremental garbage collector, which otherwise can miss
++    /// an object stored while it is marking and free it.
++    /// </summary>
++    internal static void StoreReference(IntPtr obj, IntPtr targetAddress, IntPtr value)
++    {
++        if (!ourWriteBarrierMissing)
++        {
++            try
++            {
++                il2cpp_gc_wbarrier_set_field(obj, targetAddress, value);
++                return;
++            }
++            catch (EntryPointNotFoundException) // old Unity versions, which have no incremental collector either
++            {
++                ourWriteBarrierMissing = true;
++            }
++        }
++        FieldWriteWbarrierStub(obj, targetAddress, value);
++    }
++
+     // IL2CPP Functions
+     [DllImport("libil2cpp.so", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+     public static extern void il2cpp_init(IntPtr domain_name);
+diff --git a/Il2CppInterop.Runtime/Injection/ClassInjector.cs b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+index c88ec1c..ed81542 100644
+--- a/Il2CppInterop.Runtime/Injection/ClassInjector.cs
++++ b/Il2CppInterop.Runtime/Injection/ClassInjector.cs
+@@ -254,12 +254,13 @@ public static unsafe partial class ClassInjector
+         var il2cppFields =
+             (Il2CppFieldInfo*)Marshal.AllocHGlobal(classPointer.FieldCount * UnityVersionHandler.FieldInfoSize());
+         var fieldOffset = (int)classPointer.InstanceSize;
++        // Without this il2cpp allocates instances as memory without pointers, and frees what only their fields refer to
++        classPointer.HasReferences = baseClassPointer.HasReferences;
+         for (var i = 0; i < classPointer.FieldCount; i++)
+         {
+             var fieldInfo = UnityVersionHandler.Wrap(il2cppFields + i * UnityVersionHandler.FieldInfoSize());
+             fieldInfo.Name = Marshal.StringToCoTaskMemUTF8(fieldsToInject[i].Name);
+             fieldInfo.Parent = classPointer.ClassPointer;
+-            fieldInfo.Offset = fieldOffset;
+ 
+             var fieldType = fieldsToInject[i].FieldType == typeof(Il2CppStringField)
+                 ? typeof(string)
+@@ -286,21 +287,26 @@ public static unsafe partial class ClassInjector
+             if (fieldInfoClass == IntPtr.Zero)
+                 throw new Exception($"Type {fieldType} in {type}.{fieldsToInject[i].Name} doesn't exist in Il2Cpp");
+ 
++            // The collector only sees references at pointer-aligned addresses
++            var fieldSize = sizeof(Il2CppObject*);
++            var fieldAlign = sizeof(Il2CppObject*);
++            var fieldHasReferences = true;
+             if (IL2CPP.il2cpp_class_is_valuetype(fieldInfoClass))
+             {
+-                uint _align = 0;
+-                var fieldSize = IL2CPP.il2cpp_class_value_size(fieldInfoClass, ref _align);
+-                fieldOffset += fieldSize;
+-            }
+-            else
+-            {
+-                fieldOffset += sizeof(Il2CppObject*);
++                uint align = 0;
++                fieldSize = IL2CPP.il2cpp_class_value_size(fieldInfoClass, ref align);
++                fieldHasReferences = IL2CPP.il2cpp_class_has_references(fieldInfoClass);
++                if (!fieldHasReferences)
++                    fieldAlign = align is 1 or 2 or 4 or 8 ? (int)align : fieldAlign;
+             }
++            classPointer.HasReferences |= fieldHasReferences;
++            fieldInfo.Offset = AlignUp(fieldOffset, fieldAlign);
++            fieldOffset = fieldInfo.Offset + fieldSize;
+         }
+ 
+         classPointer.Fields = il2cppFields;
+ 
+-        classPointer.InstanceSize = (uint)(fieldOffset + sizeof(InjectedClassData));
++        classPointer.InstanceSize = (uint)(AlignUp(fieldOffset, sizeof(IntPtr)) + sizeof(InjectedClassData));
+         classPointer.ActualSize = classPointer.InstanceSize;
+ 
+         var eligibleMethods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).Where(IsMethodEligible).ToArray();
+@@ -527,6 +533,8 @@ public static unsafe partial class ClassInjector
+             Logger.Instance.LogInformation("Registered mono type {Type} in il2cpp domain", type);
+     }
+ 
++    private static int AlignUp(int offset, int align) => (offset + align - 1) & -align;
++
+     private static bool IsTypeSupported(Type type)
+     {
+         if (type.IsValueType ||
+@@ -949,7 +957,7 @@ public static unsafe partial class ClassInjector
+             {
+                 body.Emit(OpCodes.Ldc_I8, Il2CppClassPointerStore.GetNativeClassPointer(parameter).ToInt64());
+                 body.Emit(OpCodes.Conv_I);
+-                body.Emit(Environment.Is64BitProcess ? OpCodes.Ldarg : OpCodes.Ldarga_S, i);
++                body.Emit(Environment.Is64BitProcess && !TrampolineHelpers.StructsByValue ? OpCodes.Ldarg : OpCodes.Ldarga_S, i);
+                 body.Emit(OpCodes.Call, typeof(IL2CPP).GetMethod(nameof(IL2CPP.il2cpp_value_box)));
+             }
+             else
+@@ -1042,7 +1050,17 @@ public static unsafe partial class ClassInjector
+ 
+         body.EndExceptionBlock();
+ 
+-        if (managedReturnVariable != null)
++        if (managedReturnVariable != null && TrampolineHelpers.StructsByValue && monoMethod.ReturnType.IsSubclassOf(typeof(ValueType)))
++        {
++            var nativeReturnVariable = body.DeclareLocal(monoMethod.ReturnType.NativeType());
++            uint align = 0;
++            body.Emit(OpCodes.Ldloc, managedReturnVariable);
++            body.Emit(OpCodes.Ldloca, nativeReturnVariable);
++            body.Emit(OpCodes.Ldc_I4, IL2CPP.il2cpp_class_value_size(Il2CppClassPointerStore.GetNativeClassPointer(monoMethod.ReturnType), ref align));
++            body.Emit(OpCodes.Call, typeof(TrampolineHelpers).GetMethod(nameof(TrampolineHelpers.CopyBoxedStruct), BindingFlags.Static | BindingFlags.NonPublic)!);
++            body.Emit(OpCodes.Ldloc, nativeReturnVariable);
++        }
++        else if (managedReturnVariable != null)
+         {
+             body.Emit(OpCodes.Ldloc, managedReturnVariable);
+             if (monoMethod.ReturnType == typeof(string))
+diff --git a/Il2CppInterop.Runtime/Injection/TrampolineHelpers.cs b/Il2CppInterop.Runtime/Injection/TrampolineHelpers.cs
+index e2526e8..2a0ed9e 100644
+--- a/Il2CppInterop.Runtime/Injection/TrampolineHelpers.cs
++++ b/Il2CppInterop.Runtime/Injection/TrampolineHelpers.cs
+@@ -2,6 +2,7 @@ using System;
+ using System.Collections.Generic;
+ using System.Reflection;
+ using System.Reflection.Emit;
++using System.Runtime.InteropServices;
+ using Il2CppInterop.Runtime.InteropTypes;
+ 
+ namespace Il2CppInterop.Runtime.Injection;
+@@ -28,6 +29,93 @@ internal static class TrampolineHelpers
+         return _fixedStructCache[size] = type;
+     }
+ 
++    /// <summary>
++    /// 64-bit Windows passes structs that don't fit a register as a pointer, and the trampolines were written for that.
++    /// AArch64 instead uses general registers up to 16 bytes, float registers for up to four equal floats or doubles, and
++    /// X8 for the address of larger return values. There, trampolines declare a native struct with the same layout and
++    /// leave these rules to the runtime.
++    /// </summary>
++    internal static readonly bool StructsByValue = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
++
++    private static readonly Dictionary<Type, Type> _nativeStructCache = new();
++
++    private static Type GetNativeStructType(Type managedType)
++    {
++        lock (_nativeStructCache)
++        {
++            if (_nativeStructCache.TryGetValue(managedType, out var result))
++                return result;
++
++            var klass = Il2CppClassPointerStore.GetNativeClassPointer(managedType);
++            uint align = 0;
++            var size = IL2CPP.il2cpp_class_value_size(klass, ref align);
++            var floats = new List<Type>();
++            var fields = SelectFields(size, (int)align, CollectFloats(klass, floats) ? floats : null);
++
++            _fixedStructAssembly ??= AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("FixedSizeStructAssembly"), AssemblyBuilderAccess.Run);
++            _fixedStructModuleBuilder ??= _fixedStructAssembly.DefineDynamicModule("FixedSizeStructAssembly");
++            var tb = _fixedStructModuleBuilder.DefineType($"IL2CPPDetour_NativeStruct_{_nativeStructCache.Count}_{size}b",
++                TypeAttributes.SequentialLayout | TypeAttributes.Sealed | TypeAttributes.Public, typeof(ValueType));
++            for (var i = 0; i < fields.Length; i++)
++                tb.DefineField("f" + i, fields[i], FieldAttributes.Public);
++            return _nativeStructCache[managedType] = tb.CreateType();
++        }
++    }
++
++    // Adds the type of every float and double in the struct; false as soon as there is anything else.
++    private static bool CollectFloats(IntPtr klass, List<Type> floats)
++    {
++        const int fieldAttributeStatic = 0x10;
++        const int typeR4 = 0x0c, typeR8 = 0x0d, typeValueType = 0x11, typeGenericInstance = 0x15;
++
++        var iterator = IntPtr.Zero;
++        IntPtr field;
++        while ((field = IL2CPP.il2cpp_class_get_fields(klass, ref iterator)) != IntPtr.Zero)
++        {
++            if ((IL2CPP.il2cpp_field_get_flags(field) & fieldAttributeStatic) != 0) // includes constants
++                continue;
++            var type = IL2CPP.il2cpp_field_get_type(field);
++            switch (IL2CPP.il2cpp_type_get_type(type))
++            {
++                case typeR4: floats.Add(typeof(float)); break;
++                case typeR8: floats.Add(typeof(double)); break;
++                case typeValueType:
++                case typeGenericInstance:
++                    var fieldClass = IL2CPP.il2cpp_class_from_il2cpp_type(type);
++                    if (!IL2CPP.il2cpp_class_is_valuetype(fieldClass) || !CollectFloats(fieldClass, floats))
++                        return false;
++                    break;
++                default: return false;
++            }
++        }
++        return true;
++    }
++
++    /// <summary>
++    /// Fields for a struct that AArch64 treats like one of the given size and alignment. <paramref name="floats"/>: the
++    /// types of all its fields if they are only floats and doubles, otherwise null.
++    /// </summary>
++    internal static Type[] SelectFields(int size, int align, List<Type> floats)
++    {
++        if (floats is { Count: >= 1 and <= 4 } && floats.TrueForAll(it => it == floats[0]) &&
++            size == floats.Count * (floats[0] == typeof(float) ? 4 : 8))
++            return floats.ToArray();
++
++        // Everything else goes by size alone.
++        var unit = align is 2 or 4 or 8 && size % align == 0 ? align : align > 8 && size % 8 == 0 ? 8 : 1;
++        var type = unit switch { 8 => typeof(long), 4 => typeof(int), 2 => typeof(short), _ => typeof(byte) };
++        var fields = new Type[Math.Max(1, size / unit)];
++        Array.Fill(fields, type);
++        return fields;
++    }
++
++    /// <summary>Copies the value out of a boxed struct. A missing object (after an exception) leaves zeroes.</summary>
++    internal static unsafe void CopyBoxedStruct(Il2CppObjectBase source, IntPtr destination, int size)
++    {
++        if (source != null)
++            Buffer.MemoryCopy((void*)IL2CPP.il2cpp_object_unbox(source.Pointer), (void*)destination, size, size);
++    }
++
+     internal static Type NativeType(this Type managedType)
+     {
+         if (managedType.IsByRef)
+@@ -52,6 +140,10 @@ internal static class TrampolineHelpers
+             var fixedSize = IL2CPP.il2cpp_class_value_size(Il2CppClassPointerStore.GetNativeClassPointer(managedType), ref align);
+             return GetFixedSizeStructType(fixedSize);
+         }
++        else if (StructsByValue && managedType.IsSubclassOf(typeof(Il2CppSystem.ValueType)))
++        {
++            return GetNativeStructType(managedType);
++        }
+         else if (managedType == typeof(string) || managedType.IsSubclassOf(typeof(Il2CppObjectBase))) // General reference type
+         {
+             return typeof(IntPtr);
+diff --git a/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppReferenceArray.cs b/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppReferenceArray.cs
+index b2d9b18..5a340d4 100644
+--- a/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppReferenceArray.cs
++++ b/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppReferenceArray.cs
+@@ -42,7 +42,7 @@ public class Il2CppReferenceArray<T> : Il2CppArrayBase<T> where T : Il2CppObject
+     public override T this[int index]
+     {
+         get => WrapElement(GetElementPointer(index))!;
+-        set => StoreValue(GetElementPointer(index), value?.Pointer ?? IntPtr.Zero);
++        set => StoreValue(Pointer, GetElementPointer(index), value?.Pointer ?? IntPtr.Zero);
+     }
+ 
+     private IntPtr GetElementPointer(int index)
+@@ -59,7 +59,7 @@ public class Il2CppReferenceArray<T> : Il2CppArrayBase<T> where T : Il2CppObject
+         return new Il2CppReferenceArray<T>(arr);
+     }
+ 
+-    private static unsafe void StoreValue(IntPtr targetPointer, IntPtr valuePointer)
++    private static unsafe void StoreValue(IntPtr array, IntPtr targetPointer, IntPtr valuePointer)
+     {
+         if (ourElementIsValueType)
+         {
+@@ -69,11 +69,18 @@ public class Il2CppReferenceArray<T> : Il2CppArrayBase<T> where T : Il2CppObject
+             var valueRawPointer = (byte*)IL2CPP.il2cpp_object_unbox(valuePointer);
+             var targetRawPointer = (byte*)targetPointer;
+ 
++            if (IL2CPP.il2cpp_class_has_references(Il2CppClassPointerStore<T>.NativeClassPtr))
++            {
++                for (var offset = 0; offset < ourElementTypeSize; offset += IntPtr.Size)
++                    IL2CPP.StoreReference(array, targetPointer + offset, *(IntPtr*)(valueRawPointer + offset));
++                return;
++            }
++
+             Unsafe.CopyBlock(targetRawPointer, valueRawPointer, (uint)ourElementTypeSize);
+         }
+         else
+         {
+-            *(IntPtr*)targetPointer = valuePointer;
++            IL2CPP.StoreReference(array, targetPointer, valuePointer);
+         }
+     }
+ 
+diff --git a/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppStringArray.cs b/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppStringArray.cs
+index 834f24e..cbaa9b1 100644
+--- a/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppStringArray.cs
++++ b/Il2CppInterop.Runtime/InteropTypes/Arrays/Il2CppStringArray.cs
+@@ -27,7 +27,7 @@ public class Il2CppStringArray : Il2CppArrayBase<string>
+     public override unsafe string this[int index]
+     {
+         get => IL2CPP.Il2CppStringToManaged(*GetElementPointer(index));
+-        set => *GetElementPointer(index) = IL2CPP.ManagedStringToIl2Cpp(value);
++        set => IL2CPP.StoreReference(Pointer, (IntPtr)GetElementPointer(index), IL2CPP.ManagedStringToIl2Cpp(value));
+     }
+ #nullable enable
+     private unsafe IntPtr* GetElementPointer(int index)
+diff --git a/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppReferenceField.cs b/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppReferenceField.cs
+index ee5c802..5127d12 100644
+--- a/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppReferenceField.cs
++++ b/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppReferenceField.cs
+@@ -28,7 +28,7 @@ public unsafe class Il2CppReferenceField<TRefObj> where TRefObj : Il2CppObjectBa
+ 
+     public void Set(TRefObj value)
+     {
+-        *GetPointerToData() = value != null ? value.Pointer : IntPtr.Zero;
++        IL2CPP.StoreReference(_obj.Pointer, (IntPtr)GetPointerToData(), value != null ? value.Pointer : IntPtr.Zero);
+     }
+ 
+     public static implicit operator TRefObj(Il2CppReferenceField<TRefObj> _this)
+diff --git a/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppStringField.cs b/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppStringField.cs
+index 50a98e9..2b4d828 100644
+--- a/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppStringField.cs
++++ b/Il2CppInterop.Runtime/InteropTypes/Fields/Il2CppStringField.cs
+@@ -30,7 +30,7 @@ public unsafe class Il2CppStringField
+ 
+     public void Set(string value)
+     {
+-        *GetPointerToData() = IL2CPP.ManagedStringToIl2Cpp(value);
++        IL2CPP.StoreReference(_obj.Pointer, (IntPtr)GetPointerToData(), IL2CPP.ManagedStringToIl2Cpp(value));
+     }
+ 
+     public static implicit operator string(Il2CppStringField _this)
+diff --git a/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Interfaces.cs b/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Interfaces.cs
+index 930da95..a78dd48 100644
+--- a/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Interfaces.cs
++++ b/Il2CppInterop.Runtime/Runtime/VersionSpecific/Class/Interfaces.cs
+@@ -33,6 +33,7 @@ public interface INativeClassStruct : INativeStruct
+     bool SizeInited { get; set; }
+     bool HasFinalize { get; set; }
+     bool IsVtableInitialized { get; set; }
++    bool HasReferences { get; set; }
+ 
+     ref IntPtr Name { get; }
+     ref IntPtr Namespace { get; }

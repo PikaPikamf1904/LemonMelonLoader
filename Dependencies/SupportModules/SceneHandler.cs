@@ -1,6 +1,7 @@
 ﻿using System;
 using UnityEngine.SceneManagement;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 #if SM_Il2Cpp
 using UnityEngine.Events;
 #endif
@@ -19,6 +20,29 @@ namespace MelonLoader.Support
         }
 
         private static Queue<SceneInitEvent> scenesLoaded = new Queue<SceneInitEvent>();
+
+        private static bool buildIndexMissing;
+
+        // Scene.buildIndex does not exist in games whose build stripped it (the NeonDrop test app is one). -1 is what Unity
+        // itself returns for a scene that is not in the build settings.
+        private static int GetBuildIndex(Scene scene)
+        {
+            if (!buildIndexMissing)
+            {
+                try { return ReadBuildIndex(scene); }
+                catch (MissingMethodException)
+                {
+                    buildIndexMissing = true;
+                    MelonLogger.Warning("Scene.buildIndex was stripped from this game; scene callbacks report build index -1.");
+                }
+            }
+            return -1;
+        }
+
+        // Separate from GetBuildIndex: the missing method is reported when the calling method is compiled.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int ReadBuildIndex(Scene scene)
+            => scene.buildIndex;
 
         internal static void Init()
         {
@@ -59,8 +83,8 @@ namespace MelonLoader.Support
             if (ReferenceEquals(scene, null))
                 return;
 
-            Main.Interface.OnSceneWasLoaded(scene.buildIndex, scene.name);
-            scenesLoaded.Enqueue(new SceneInitEvent { buildIndex = scene.buildIndex, name = scene.name });
+            Main.Interface.OnSceneWasLoaded(GetBuildIndex(scene), scene.name);
+            scenesLoaded.Enqueue(new SceneInitEvent { buildIndex = GetBuildIndex(scene), name = scene.name });
         }
 
         private static void OnSceneUnload(Scene scene)
@@ -68,7 +92,7 @@ namespace MelonLoader.Support
             if (ReferenceEquals(scene, null))
                 return;
 
-            Main.Interface.OnSceneWasUnloaded(scene.buildIndex, scene.name);
+            Main.Interface.OnSceneWasUnloaded(GetBuildIndex(scene), scene.name);
         }
 
         internal static void OnUpdate()

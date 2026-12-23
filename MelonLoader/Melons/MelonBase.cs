@@ -455,10 +455,19 @@ namespace MelonLoader
         protected private virtual void RegisterCallbacks()
         {
             MelonEvents.OnApplicationQuit.Subscribe(OnApplicationQuit, Priority);
-            MelonEvents.OnUpdate.Subscribe(OnUpdate, Priority);
-            MelonEvents.OnLateUpdate.Subscribe(OnLateUpdate, Priority);
-            MelonEvents.OnGUI.Subscribe(OnGUI, Priority);
-            MelonEvents.OnFixedUpdate.Subscribe(OnFixedUpdate, Priority);
+            // Per-frame callbacks are only subscribed when the Melon actually overrides them.
+            // The base implementations are empty, so skipping them preserves behavior while
+            // removing per-frame delegate dispatch for Melons that do not use them.
+            // Use --melonloader.legacyframecallbacks to restore unconditional subscription.
+            var melonType = GetType();
+            if (MelonCallbackFilter.ShouldSubscribe(melonType, nameof(OnUpdate)))
+                MelonEvents.OnUpdate.Subscribe(OnUpdate, Priority);
+            if (MelonCallbackFilter.ShouldSubscribe(melonType, nameof(OnLateUpdate)))
+                MelonEvents.OnLateUpdate.Subscribe(OnLateUpdate, Priority);
+            if (MelonCallbackFilter.ShouldSubscribe(melonType, nameof(OnGUI)))
+                MelonEvents.OnGUI.Subscribe(OnGUI, Priority);
+            if (MelonCallbackFilter.ShouldSubscribe(melonType, nameof(OnFixedUpdate)))
+                MelonEvents.OnFixedUpdate.Subscribe(OnFixedUpdate, Priority);
             MelonEvents.OnApplicationLateStart.Subscribe(OnApplicationLateStart, Priority);
 
             MelonPreferences.OnPreferencesLoaded.Subscribe(PrefsLoaded, Priority);

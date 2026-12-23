@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 #if SM_Il2Cpp
@@ -11,6 +12,11 @@ namespace MelonLoader.Support
     internal class SM_Component : MonoBehaviour
     {
         private bool isQuitting;
+        private static bool firstUpdateReported;
+        private Transform cachedTransform;
+#if SM_Il2Cpp
+        private IntPtr cachedTransformPtr;
+#endif
         private static bool hadError;
         private static bool useGeneratedAssembly = true;
 
@@ -70,6 +76,12 @@ namespace MelonLoader.Support
             MelonLogger.Warning("Melon Events might run before some MonoBehaviour Events");
         }
 
+        // Games built with code stripping may not have this method. The missing method is reported when the method that
+        // calls it is compiled, so the call must not be inside SiblingFix, or SiblingFix itself (and Update) would fail.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void SetAsLastSiblingGenerated(Transform transform)
+            => transform.SetAsLastSibling();
+
         private void SiblingFix()
         {
             if (hadError)
@@ -77,16 +89,22 @@ namespace MelonLoader.Support
 
             try
             {
+                // gameObject.transform and transform are the same Transform, so one call is enough.
+                // The Transform is cached: fetching it every frame created a new interop wrapper
+                // (a managed allocation plus native transitions) on IL2CPP.
+                cachedTransform ??= transform;
+
                 if (useGeneratedAssembly)
                 {
-                    gameObject.transform.SetAsLastSibling();
-                    transform.SetAsLastSibling();
+                    SetAsLastSiblingGenerated(cachedTransform);
                     return;
                 }
 
 #if SM_Il2Cpp
-                SetAsLastSiblingDelegateField(IL2CPP.Il2CppObjectBaseToPtrNotNull(gameObject.transform));
-                SetAsLastSiblingDelegateField(IL2CPP.Il2CppObjectBaseToPtrNotNull(transform));
+                cachedTransformPtr = cachedTransformPtr == IntPtr.Zero
+                    ? IL2CPP.Il2CppObjectBaseToPtrNotNull(cachedTransform)
+                    : cachedTransformPtr;
+                SetAsLastSiblingDelegateField(cachedTransformPtr);
 #endif
             }
             catch (Exception ex)
@@ -135,6 +153,16 @@ namespace MelonLoader.Support
             isQuitting = false;
             SiblingFix();
 
+            if (!firstUpdateReported)
+            {
+                // The Android bootstrap's startup indicator and watchdog finish on this line
+                // (startup_status.rs, FIRST_UPDATE_MARKER).
+                firstUpdateReported = true;
+                MelonLogger.Msg("[Startup] first Update reached");
+                InternalUtils.StartupTimeline.Mark("first-frame");
+                MelonLogger.Msg(InternalUtils.StartupTimeline.Report());
+            }
+
             SceneHandler.OnUpdate();
             Main.Interface.Update();
         }
@@ -160,6 +188,15 @@ namespace MelonLoader.Support
 
             isQuitting = true;
             Main.Interface.Quit();
+        }
+
+        // Android may end an app in the background at any time, without OnApplicationQuit.
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused || ((Main.component != null) && (Main.component != this)))
+                return;
+
+            Core.Pause();
         }
 
         void OnApplicationDefiniteQuit()

@@ -34,13 +34,12 @@ public static class APKAssetManager
             if (!Directory.Exists(outDir))
                 Directory.CreateDirectory(outDir);
 
-            using FileStream fileStream = File.Open(outPath, FileMode.Create);
             using Stream assetStream = GetAssetStream(itemPath);
+            if (assetStream == null)
+                return; // for example an empty folder
 
-            byte[] buffer = new byte[assetStream.Length];
-            assetStream.Read(buffer, 0, buffer.Length);
-            fileStream.Write(buffer, 0, buffer.Length);
-            
+            using FileStream fileStream = File.Open(outPath, FileMode.Create);
+            CopyAll(assetStream, fileStream);
             return;
         }
 
@@ -52,39 +51,31 @@ public static class APKAssetManager
 
     public static byte[] GetAssetBytes(string path)
     {
-        JString pathString = JNI.NewString(path);
-        JObject asset = JNI.CallObjectMethod<JObject>(assetManager, JNI.GetMethodID(JNI.GetObjectClass(assetManager), "open", "(Ljava/lang/String;)Ljava/io/InputStream;"), new JValue(pathString));
-        if (asset == null || !asset.Valid())
-            return [];
+        using Stream stream = GetAssetStream(path);
+        return stream == null ? [] : ReadAll(stream);
+    }
 
-        using MemoryStream outputStream = new();
+    internal static byte[] ReadAll(Stream stream)
+    {
+        using MemoryStream outputStream = new((int)stream.Length); // what Java calls available(): a good guess, not a promise
+        CopyAll(stream, outputStream);
+        return outputStream.Length == outputStream.Capacity ? outputStream.GetBuffer() : outputStream.ToArray();
+    }
 
-        JArray<sbyte> buffer = JNI.NewArray<sbyte>(1024);
-        int bytesRead;
-        JMethodID readMethodID = JNI.GetMethodID(JNI.GetObjectClass(asset), "read", "([B)I");
-
-        while ((bytesRead = JNI.CallMethod<int>(asset, readMethodID, new JValue(buffer))) > 0)
-        {
-            byte[] managedBuffer = (byte[])(Array)buffer.GetElements();
-            outputStream.Write(managedBuffer, 0, bytesRead);
-        }
-
-        JMethodID closeMethodID = JNI.GetMethodID(JNI.GetObjectClass(asset), "close", "()V");
-        JNI.CallVoidMethod(asset, closeMethodID);
-
-        HandleException();
-
-        return outputStream.ToArray();
+    private static void CopyAll(Stream from, Stream to) // Stream.CopyTo does not exist on .NET 3.5
+    {
+        byte[] buffer = new byte[APKAssetStream.ChunkSize];
+        for (int read; (read = from.Read(buffer, 0, buffer.Length)) > 0;)
+            to.Write(buffer, 0, read);
     }
 
     public static Stream GetAssetStream(string path)
     {
         using JString pathString = JNI.NewString(path);
         JObject asset = JNI.CallObjectMethod<JObject>(assetManager, JNI.GetMethodID(JNI.GetObjectClass(assetManager), "open", "(Ljava/lang/String;)Ljava/io/InputStream;"), new JValue(pathString));
+        HandleException(); // a missing file: no further JNI call is allowed while the exception is pending
         if (asset == null || !asset.Valid())
             return null;
-
-        HandleException();
 
         return new APKAssetStream(asset);
     }
@@ -118,6 +109,40 @@ public static class APKAssetManager
         return exists;
     }
 
+    /// <summary>The app's own versionName (Unity's bundleVersion), or null.</summary>
+    internal static string GetPackageVersionName()
+    {
+        try
+        {
+            using JObject activity = GetCurrentActivity();
+            JClass activityClass = JNI.GetObjectClass(activity);
+            using JString packageName = JNI.CallObjectMethod<JString>(activity, JNI.GetMethodID(activityClass, "getPackageName", "()Ljava/lang/String;"));
+            using JObject manager = JNI.CallObjectMethod<JObject>(activity, JNI.GetMethodID(activityClass, "getPackageManager", "()Landroid/content/pm/PackageManager;"));
+            using JObject info = JNI.CallObjectMethod<JObject>(manager,
+                JNI.GetMethodID(JNI.GetObjectClass(manager), "getPackageInfo", "(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;"),
+                new JValue(packageName), new JValue(0));
+            using JString version = JNI.GetObjectField<JString>(info, JNI.GetFieldID(JNI.GetObjectClass(info), "versionName", "Ljava/lang/String;"));
+            return version != null && version.Valid() ? version.GetString() : null;
+        }
+        catch (Exception ex)
+        {
+            if (MelonDebug.IsEnabled())
+                MelonLogger.Error(ex);
+            return null;
+        }
+        finally
+        {
+            HandleException();
+        }
+    }
+
+    private static JObject GetCurrentActivity()
+    {
+        JClass unityClass = JNI.FindClass("com/unity3d/player/UnityPlayer");
+        JFieldID activityFieldId = JNI.GetStaticFieldID(unityClass, "currentActivity", "Landroid/app/Activity;");
+        return JNI.GetStaticObjectField<JObject>(unityClass, activityFieldId);
+    }
+
     private static void HandleException()
     {
         if (JNI.ExceptionCheck())
@@ -129,9 +154,7 @@ public static class APKAssetManager
         if (assetManager?.Valid() ?? false)
             return;
 
-        JClass unityClass = JNI.FindClass("com/unity3d/player/UnityPlayer");
-        JFieldID activityFieldId = JNI.GetStaticFieldID(unityClass, "currentActivity", "Landroid/app/Activity;");
-        JObject currentActivityObj = JNI.GetStaticObjectField<JObject>(unityClass, activityFieldId);
+        JObject currentActivityObj = GetCurrentActivity();
         JObject assetManagerObj = JNI.CallObjectMethod<JObject>(currentActivityObj, JNI.GetMethodID(JNI.GetObjectClass(currentActivityObj), "getAssets", "()Landroid/content/res/AssetManager;"));
 
         HandleException();
@@ -139,7 +162,7 @@ public static class APKAssetManager
         assetManager = assetManagerObj;
     }
 
-    public class APKAssetStream : Stream, IDisposable
+    public class APKAssetStream : Stream
     {
         public override bool CanRead => true;
 
@@ -176,13 +199,18 @@ public static class APKAssetManager
                     long val = JNI.CallMethod<long>(_streamObject, SKIP_JMID, new JValue(value));
                     _pos = val;
                 }
+                else
+                    _pos = 0;
 
                 HandleException();
             }
         }
         private long _pos = 0;
 
+        internal const int ChunkSize = 256 * 1024;
+
         private JObject _streamObject;
+        private JArray<sbyte> _javaBuffer;
 
         public APKAssetStream(JObject obj)
         {
@@ -201,15 +229,26 @@ public static class APKAssetManager
         private JMethodID READ_JMID;
         public override int Read(byte[] buffer, int offset, int count)
         {
-            using JArray<sbyte> javaBuffer = JNI.NewArray<sbyte>(buffer.Length);
-            int read = JNI.CallMethod<int>(_streamObject, READ_JMID, new JValue(javaBuffer), new JValue(offset), new JValue(count));
-            HandleException();
+            if (count == 0)
+                return 0;
 
-            for (int i = 0; i < count; i++)
+            count = Math.Min(count, ChunkSize);
+            if (_javaBuffer == null || _javaBuffer.Length < count)
             {
-                buffer[i] = (byte)javaBuffer[i];
+                _javaBuffer?.Dispose();
+                _javaBuffer = JNI.NewArray<sbyte>(count);
             }
 
+            int read = JNI.CallMethod<int>(_streamObject, READ_JMID, new JValue(_javaBuffer), new JValue(0), new JValue(count));
+            if (JNI.ExceptionCheck())
+            {
+                JNI.ExceptionClear();
+                throw new IOException("Reading from the APK failed."); // not the end of the file: the caller must not take what it has for all
+            }
+            if (read <= 0) // Java returns -1 at the end
+                return 0;
+
+            Buffer.BlockCopy(JNI.GetArrayRegion(_javaBuffer, 0, read), 0, buffer, offset, read);
             _pos += read;
             return read;
         }
@@ -229,13 +268,18 @@ public static class APKAssetManager
             throw new NotImplementedException();
         }
 
-        void IDisposable.Dispose()
+        protected override void Dispose(bool disposing)
         {
+            if (!disposing || _streamObject == null)
+                return;
+
             JMethodID closeMethodID = JNI.GetMethodID(JNI.GetObjectClass(_streamObject), "close", "()V");
             JNI.CallVoidMethod(_streamObject, closeMethodID);
-            _streamObject.Dispose();
-
             HandleException();
+
+            _javaBuffer?.Dispose();
+            _streamObject.Dispose();
+            _streamObject = null;
         }
     }
 }

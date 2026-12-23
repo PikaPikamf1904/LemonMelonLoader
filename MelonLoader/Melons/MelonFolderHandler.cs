@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 
@@ -25,8 +26,13 @@ namespace MelonLoader.Melons
             var melons = new List<T>();
             foreach (var asm in melonAssemblies)
             {
-                // Load Melons from Assembly
-                asm.LoadMelons();
+                // Load Melons from Assembly. A Melon whose dependency is missing throws here; the others must still load.
+                try { asm.LoadMelons(); }
+                catch (Exception ex)
+                {
+                    MelonLogger.Error($"Skipped '{Path.GetFileName(asm.Location)}': it could not be loaded, probably because another Melon or library it needs is missing.\n{ex}");
+                    continue;
+                }
 
                 // Parse Loaded Melons
                 foreach (var m in asm.LoadedMelons)

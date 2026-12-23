@@ -19,6 +19,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         }
         internal static InfoStruct Info = new InfoStruct();
 
+        /// <summary>A host answered, also when it only said that it does not know the game.</summary>
+        internal static bool Answered;
+
         private class HostInfo
         {
             internal string URL = null;
@@ -56,21 +59,37 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             Core.Logger.Msg($"RemoteAPI.MappingFileSHA512 = {(string.IsNullOrEmpty(Info.MappingFileSHA512) ? "null" : Info.MappingFileSHA512)}");
         }
 
+        private static readonly TimeSpan ContactTimeLimit = TimeSpan.FromSeconds(15);
+
+        // Connecting has its own limit; this one ends a server that accepts the connection and then stays silent.
+        private static readonly TimeSpan AnswerTimeLimit = TimeSpan.FromSeconds(12);
+
         private static void ContactHosts()
         {
             if ((HostList == null) || (HostList.Count <= 0))
                 return;
+
+            // This runs on Unity's thread on every launch, so the game shows nothing until it returns. The answer is
+            // optional (404 is the usual one); without a usable network, stop after about two host timeouts.
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
             foreach (HostInfo info in HostList)
             {
                 if (string.IsNullOrEmpty(info.URL) || (info.Func == null))
                     continue;
+
+                if (elapsed.Elapsed > ContactTimeLimit)
+                {
+                    Core.Logger.Warning($"No RemoteAPI host answered within {ContactTimeLimit.TotalSeconds:F0} s; continuing without it.");
+                    break;
+                }
 
                 MelonDebug.Msg($"ContactURL = {info.URL}");
 
                 string Response = null;
                 try
                 {
-                    var result = Core.webClient.GetAsync(info.URL).Result;
+                    using var limit = new System.Threading.CancellationTokenSource(AnswerTimeLimit);
+                    var result = Core.webClient.GetAsync(info.URL, limit.Token).Result;
                     result.EnsureSuccessStatusCode();
                     Response = result.Content.ReadAsStringAsync().Result;
                 }
@@ -78,13 +97,15 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                 {
                     if (ex is not HttpRequestException {StatusCode: {}} hre)
                     {
-                        Core.Logger.Error($"Exception while Contacting RemoteAPI Host ({info.URL}): {ex}");
+                        Core.Logger.Warning($"RemoteAPI Host is not reachable ({info.URL}): {ex.GetBaseException().Message}");
+                        MelonDebug.Msg(ex.ToString());
                         continue;
                     }
 
                     if (hre.StatusCode == System.Net.HttpStatusCode.NotFound)
                     {
                         Core.Logger.Msg($"Game Not Found on RemoteAPI Host ({info.URL})");
+                        Answered = true;
                         break;
                     }
 
@@ -92,6 +113,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
                     continue;
                 }
 
+                Answered = true;
                 var isResponseNull = string.IsNullOrEmpty(Response);
                 MelonDebug.Msg($"Response = {(isResponseNull ? "null" : Response) }");
                 if (isResponseNull)

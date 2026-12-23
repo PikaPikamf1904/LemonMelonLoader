@@ -15,6 +15,25 @@
 
 ---
 
+## This fork: performance and build work
+
+This branch adds reproducible Linux builds, lower per-frame loader overhead, Unity 6000.3-capable interop
+dependencies, and an opt-in performance library for mods (`Performance/`). Start with [AGENTS.md](AGENTS.md) and
+[HANDOFF.md](HANDOFF.md).
+
+| Doc | Content |
+|---|---|
+| [BUILD.md](BUILD.md) | `tools/build.sh`, `tools/test.sh`, prerequisites |
+| [AUDIT_REPORT.md](AUDIT_REPORT.md) | Architecture and ranked findings |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | Android, Unity and toolchain status (including the 16 KB page-size blocker) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Performance library design |
+| [BENCHMARKS.md](BENCHMARKS.md) | Host measurements (not Android device results) |
+| [DEPENDENCIES.md](DEPENDENCIES.md), [PERFORMANCE_TARGETS.md](PERFORMANCE_TARGETS.md), [PROGRESS.md](PROGRESS.md) | |
+| [BTD6_ANDROID.md](BTD6_ANDROID.md) | BTD6 mods on Android: what is proven, compatibility matrix, test plan |
+
+This branch runs NeonDrop (a small open-source Unity 6 game) with mods in an Android emulator; a user also reports
+NeonDrop gameplay on a tablet. It has never been run with BTD6.
+
 ## Lemon Credits
 - [SirCoolness](https://github.com/SirCoolness)
   - Made the original version of Lemon which gave me a major starting place.

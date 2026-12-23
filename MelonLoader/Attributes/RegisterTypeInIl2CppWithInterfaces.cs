@@ -53,23 +53,26 @@ namespace MelonLoader
                 return;
 
             foreach (Type type in typeTbl)
-            {
-                object[] attTbl = type.GetCustomAttributes(typeof(RegisterTypeInIl2CppWithInterfaces), false);
-                if ((attTbl == null) || (attTbl.Length <= 0))
-                    continue;
+                RegisterTypeInIl2Cpp.TryRegister(type, RegisterType);
+        }
 
-                RegisterTypeInIl2CppWithInterfaces att = (RegisterTypeInIl2CppWithInterfaces)attTbl[0];
-                if (att == null)
-                    continue;
+        private static void RegisterType(Type type)
+        {
+            object[] attTbl = type.GetCustomAttributes(typeof(RegisterTypeInIl2CppWithInterfaces), false);
+            if ((attTbl == null) || (attTbl.Length <= 0))
+                return;
 
-                Type[] interfaceArr = att.GetInterfacesFromType
-                    ? type.GetInterfaces()
-                    : att.Interfaces;
+            RegisterTypeInIl2CppWithInterfaces att = (RegisterTypeInIl2CppWithInterfaces)attTbl[0];
+            if (att == null)
+                return;
 
-                InteropSupport.RegisterTypeInIl2CppDomainWithInterfaces(type,
-                    interfaceArr, 
-                    att.LogSuccess);
-            }
+            Type[] interfaceArr = att.GetInterfacesFromType
+                ? type.GetInterfaces()
+                : att.Interfaces;
+
+            InteropSupport.RegisterTypeInIl2CppDomainWithInterfaces(type,
+                interfaceArr, 
+                att.LogSuccess);
         }
 
         internal static void SetReady()

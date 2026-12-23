@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace MelonLoader
 {
@@ -40,6 +41,33 @@ namespace MelonLoader
             Logger.Setup();
         }
 
+        internal const string FileName = "LaunchOptions.txt";
+
+        /// <summary>
+        /// Adds the options of a text file, one per line, with a value after "="; "#" starts a comment line. Android starts
+        /// apps without a command line. Bootstrap reads the same file (launch_options.rs). Call before <see cref="Load"/>.
+        /// </summary>
+        internal static void AddFile(string path)
+        {
+            string[] lines;
+            try
+            {
+                if (!File.Exists(path))
+                    return;
+                lines = File.ReadAllLines(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return; } // start without them
+
+            var all = new List<string>(CommandLineArgs);
+            foreach (string line in lines)
+            {
+                string option = line.Trim();
+                if (option.Length > 0 && option[0] != '#')
+                    all.Add(option);
+            }
+            _cmd = all.ToArray();
+        }
+
         internal static void Load()
         {
             LemonEnumerator<string> argEnumerator = new LemonEnumerator<string>(CommandLineArgs);
@@ -58,14 +86,14 @@ namespace MelonLoader
                 else
                 {
                     // Unknown Command, Add it to Dictionary
-                    ExternalArguments.Add(noPrefixCmd, null);
+                    ExternalArguments[noPrefixCmd] = null;
                     continue;
                 }
 
                 // Parse Argumentless Commands
                 if (WithoutArg.TryGetValue(noPrefixCmd, out Action withoutArgFunc))
                 {
-                    InternalArguments.Add(noPrefixCmd, null);
+                    InternalArguments[noPrefixCmd] = null;
                     withoutArgFunc();
                     continue;
                 }
@@ -74,31 +102,36 @@ namespace MelonLoader
                 string cmdArg = null;
                 if (noPrefixCmd.Contains("="))
                 {
-                    string[] split = noPrefixCmd.Split('=');
+                    string[] split = noPrefixCmd.Split(new[] { '=' }, 2);
                     noPrefixCmd = split[0];
                     cmdArg = split[1];
                 }
-                if ((string.IsNullOrEmpty(cmdArg)
-                        && !argEnumerator.Peek(out cmdArg))
-                    || string.IsNullOrEmpty(cmdArg)
-                    || !cmdArg.StartsWith("--")
-                    || !cmdArg.StartsWith("-"))
+                else if (argEnumerator.Peek(out string nextToken)
+                    && !string.IsNullOrEmpty(nextToken)
+                    && !nextToken.StartsWith("-"))
+                {
+                    // The value is the following token, so consume it.
+                    cmdArg = nextToken;
+                    argEnumerator.MoveNext();
+                }
+
+                if (string.IsNullOrEmpty(cmdArg))
                 {
                     // Unknown Command, Add it to Dictionary
-                    ExternalArguments.Add(noPrefixCmd, null);
+                    ExternalArguments[noPrefixCmd] = null;
                     continue;
                 }
 
                 // Parse Argument Commands
                 if (WithArg.TryGetValue(noPrefixCmd, out Action<string> withArgFunc))
                 {
-                    InternalArguments.Add(noPrefixCmd, cmdArg);
+                    InternalArguments[noPrefixCmd] = cmdArg;
                     withArgFunc(cmdArg);
                     continue;
                 }
 
                 // Unknown Command with Argument, Add it to Dictionary
-                ExternalArguments.Add(noPrefixCmd, cmdArg);
+                ExternalArguments[noPrefixCmd] = cmdArg;
             }
         }
 
@@ -121,6 +154,20 @@ namespace MelonLoader
             public static bool IsDebug { get; internal set; }
             public static bool UserWantsDebugger { get; internal set; }
 
+            /// <summary>
+            /// When true, every Melon subscribes OnUpdate/OnLateUpdate/OnGUI/OnFixedUpdate even when it does not override them (pre-0.6.6-perf behavior).
+            /// </summary>
+            public static bool LegacyFrameCallbacks { get; internal set; }
+
+            /// <summary>Do not save preferences when Android puts the app in the background, only on quit.</summary>
+            public static bool NoSaveOnPause { get; internal set; }
+
+            /// <summary>
+            /// When true, Il2CppInterop's class-injection hook finders run unmodified (no AArch64 tail-call-aware resolver,
+            /// no rejection of thunk/epilogue targets, no stripped-libunity check). See Fixes/Il2CppInteropHookFinderFixes.cs.
+            /// </summary>
+            public static bool LegacyIl2CppHookFinders { get; internal set; }
+
             internal static void Setup()
             {
                 WithoutArg["quitfix"] = () => QuitFix = true;
@@ -138,6 +185,9 @@ namespace MelonLoader
                 WithArg["melonloader.unityversion"] = (string arg) => UnityVersion = arg;
                 WithoutArg["melonloader.debug"] = () => IsDebug = true;
                 WithoutArg["melonloader.launchdebugger"] = () => UserWantsDebugger = true;
+                WithoutArg["melonloader.legacyframecallbacks"] = () => LegacyFrameCallbacks = true;
+                WithoutArg["melonloader.nosaveonpause"] = () => NoSaveOnPause = true;
+                WithoutArg["melonloader.legacyil2cpphookfinders"] = () => LegacyIl2CppHookFinders = true;
             }
         }
 
@@ -194,10 +244,16 @@ namespace MelonLoader
             public static string ForceVersion_Dumper { get; internal set; }
             public static string ForceRegex { get; internal set; }
 
+            /// <summary>Load the generator and contact its web service on every launch, as before.</summary>
+            public static bool AlwaysCheck { get; internal set; }
+
+            internal static bool HasOverrides => ForceRegeneration || !string.IsNullOrEmpty(ForceVersion_Dumper) || !string.IsNullOrEmpty(ForceRegex);
+
             internal static void Setup()
             {
                 WithoutArg["melonloader.agfoffline"] = () => OfflineMode = true;
                 WithoutArg["melonloader.agfregenerate"] = () => ForceRegeneration = true;
+                WithoutArg["melonloader.agfalwayscheck"] = () => AlwaysCheck = true;
                 WithArg["melonloader.agfvdumper"] = (string arg) => ForceVersion_Dumper = arg;
                 WithArg["melonloader.agfregex"] = (string arg) => ForceRegex = arg;
             }
