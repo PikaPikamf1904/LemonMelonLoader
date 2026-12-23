@@ -16,8 +16,8 @@ Impact is therefore a judgement from what the code does and how often it is call
 | 7 | Downloads an XML documentation file that only a desktop code editor uses | Low | Startup network traffic | High | S | Fixed: skipped on Android |
 | 8 | `BloonModel_HasTag` turns a string from native to managed on every call | Low | Medium, called often | Medium | M | Left: the "All" tag needs it |
 | 9 | `RoundSetChanger.OnUpdate` reads the menu name each frame, in menus only | Low | Low | High | S | Left: no effect during play |
-| 10 | Hotkeys and right-click have no touch replacement | Medium | none | High | L | Open |
-| 11 | The mod browser's downloads were not reviewed in depth | Unknown | Startup network traffic | Low | M | Open |
+| 10 | Hotkeys and right-click have no touch replacement | Medium | none | High | L | **Hotkeys fixed**: a "Hotkeys" window in the start menu has a Press and a Hold button for each; key logic tested, layout not. Right-click open |
+| 11 | The mod browser's downloads | Unknown | Startup network traffic | Low | M | Reviewed: folders and names are right for Android. It offers mods built for desktop MelonLoader 0.7 without a check against this loader (0.6.6), and, as upstream, does not check the HTTP status. Build mods from source until released ones are tested |
 
 Finding 1 matters only if no installed mod uses the callback. None of the 12 test mods uses the weapon, projectile, bloon
 creation, attack, cash or pointer callbacks. A mod registered later gets the skipped patches at that moment.

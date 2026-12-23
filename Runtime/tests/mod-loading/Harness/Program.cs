@@ -99,6 +99,24 @@ foreach (string attribute in new[] { "RegisterTypeInIl2Cpp", "RegisterTypeInIl2C
     catch (TargetInvocationException e) { Check($"{attribute}: a broken component does not stop the others\n" + e.InnerException, false); }
 }
 
+// Android can end an app in the background without a quit, so preferences are saved when it goes there.
+try
+{
+    var preferences = T("MelonPreferences");
+    preferences.GetMethod("CreateCategory", [typeof(string)])!.Invoke(null, ["PauseTest"]);
+    object entry = preferences.GetMethods().Single(m => m.Name == "CreateEntry" && m.IsGenericMethod && m.GetParameters() is var p && p.Length == 8 && p[5].ParameterType == typeof(bool) && p[6].ParameterType == typeof(bool))
+        .MakeGenericMethod(typeof(int)).Invoke(null, ["PauseTest", "Value", 1, null, null, false, false, null])!;
+    var value = entry.GetType().GetProperty("Value")!;
+    string file = Path.Combine(root, "UserData", "MelonPreferences.cfg");
+    bool Saved(int number) { T("Core").GetMethod("Pause", Any)!.Invoke(null, null); return File.Exists(file) && File.ReadAllText(file).Contains("Value = " + number); }
+    value.SetValue(entry, 41);
+    Check("preferences are saved when the app goes to the background", Saved(41));
+    Set("MelonLaunchOptions+Core", "NoSaveOnPause", true);
+    value.SetValue(entry, 42);
+    Check("--melonloader.nosaveonpause leaves that to the quit", !Saved(42));
+}
+catch (TargetInvocationException e) { Check("preferences are saved when the app goes to the background\n" + e.InnerException, false); }
+
 var hookType = T("NativeUtils.NativeHook`1").MakeGenericType(typeof(Native.Callback));
 object Hook(long target) { var h = Activator.CreateInstance(hookType, (IntPtr)target, (IntPtr)0x2000)!; hookType.GetMethod("Attach")!.Invoke(h, null); return h; }
 var hook = Hook(0x1000);

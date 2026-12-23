@@ -159,6 +159,9 @@ namespace MelonLoader
             /// </summary>
             public static bool LegacyFrameCallbacks { get; internal set; }
 
+            /// <summary>Do not save preferences when Android puts the app in the background, only on quit.</summary>
+            public static bool NoSaveOnPause { get; internal set; }
+
             /// <summary>
             /// When true, Il2CppInterop's class-injection hook finders run unmodified (no AArch64 tail-call-aware resolver,
             /// no rejection of thunk/epilogue targets, no stripped-libunity check). See Fixes/Il2CppInteropHookFinderFixes.cs.
@@ -183,6 +186,7 @@ namespace MelonLoader
                 WithoutArg["melonloader.debug"] = () => IsDebug = true;
                 WithoutArg["melonloader.launchdebugger"] = () => UserWantsDebugger = true;
                 WithoutArg["melonloader.legacyframecallbacks"] = () => LegacyFrameCallbacks = true;
+                WithoutArg["melonloader.nosaveonpause"] = () => NoSaveOnPause = true;
                 WithoutArg["melonloader.legacyil2cpphookfinders"] = () => LegacyIl2CppHookFinders = true;
             }
         }

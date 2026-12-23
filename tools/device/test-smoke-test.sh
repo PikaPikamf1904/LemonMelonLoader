@@ -27,6 +27,7 @@ case "$*" in
     n FixtureComponents || for p in component button arrays image several-targets native-hook native-callback component-update coroutine; do
       echo "component probe $p starting"; [ "${CRASH:-}" = component ] && [ $p = image ] && exit; echo "component probe $p OK"; done
     n FixtureComponents || echo 'component probes finished'
+    ! grep -q KEYCODE_HOME "$F/calls" || echo 'Preferences Saved!'
     echo '[Startup] first Update reached'; } | grep -v -- "${LOSE:-no such text}" ;;
 esac
 true
@@ -41,6 +42,8 @@ LOSE='probe button' run; [ $? = 1 ] && sum "FAIL: component probe button did not
 CRASH=struct run; [ $? = 1 ] && sum "FAIL: the game crashed in struct probe a; going on without FixtureStructs.dll" && sum "component image OK" && ok "a crash is named and the test goes on" || bad "struct crash"
 CRASH=component run; [ $? = 1 ] && sum "crashed in component probe image" && sum "ok:   component arrays OK" && sum "struct a OK" && sum "ok:   second launch" && ok "results before a crash are kept" || bad "component crash"
 DEAD=1 run; [ $? = 1 ] && sum "the game closed by itself" && [ -f "$T/p/smoke-results.tar.gz" ] && ok "logs are collected when nothing starts" || bad "dead"
+run; sum "ok:   mod settings are saved when you leave" && sum "ok:   the game goes on after you return" && ok "leaving and returning is checked" || bad "background"
+LOSE='Preferences Saved' run; [ $? = 1 ] && sum "FAIL: mod settings are not saved" && ok "settings that are not saved are a failure" || bad "background save"
 INSTALL='Failure [X]' run; [ $? = 1 ] && sum "FAIL: install" && [ ! -f "$T/f/starts" ] && ok "failed install stops" || bad "install"
 ANSWER=no run; [ $? = 2 ] && ! grep -q "uninstall" "$T/f/calls" && ok "asks before replacing anything" || bad "consent"
 DAMAGE=1 run; [ $? = 2 ] && [ ! -f "$T/f/calls" ] && ok "damaged file refused" || bad "damage"

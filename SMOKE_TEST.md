@@ -13,7 +13,7 @@ Needed: 64-bit ARM device, Android 9 or later, 2 GB free, internet on the device
 1. Unpack this folder. Unpack Google's free "SDK Platform-Tools" into it, so that `platform-tools/adb.exe` exists.
 2. Device: Settings, About, tap "Build number" seven times; Developer options, turn on USB debugging. Connect it, unlock it, accept the question.
 3. Double-click `smoke-test.cmd` (Linux/macOS: `./smoke-test.sh`) and type `yes`.
-4. Keep the device unlocked. When a line starts with `>>>`, press PLAY and play for 30 seconds.
+4. Keep the device unlocked. When a line starts with `>>>`, press PLAY and play for 30 seconds. The script then leaves the game and returns to it by itself.
 5. Send `smoke-results.tar.gz`, also when everything passed. It holds NeonDrop's logs, screenshots of the device's screen during the test, and the device model.
 
 The first launch prepares the game for mods; a panel shows its progress. How long that takes on a real device is not known yet;

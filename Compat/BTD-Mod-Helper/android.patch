@@ -1,3 +1,23 @@
+diff --git a/BloonsTD6 Mod Helper/Api/Components/ModHelperDock.cs b/BloonsTD6 Mod Helper/Api/Components/ModHelperDock.cs
+index 0897ec0..5145f2b 100644
+--- a/BloonsTD6 Mod Helper/Api/Components/ModHelperDock.cs	
++++ b/BloonsTD6 Mod Helper/Api/Components/ModHelperDock.cs	
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Linq;
+ using BTD_Mod_Helper.Api.Enums;
++using BTD_Mod_Helper.Api.Helpers;
+ using BTD_Mod_Helper.Api.UI;
+ using Il2CppAssets.Scripts.Unity;
+ using Il2CppAssets.Scripts.Unity.Display;
+@@ -170,6 +171,7 @@ public sealed class ModHelperDock : ModHelperPanel
+         {
+             var startLayout = dock.startButton.LayoutElement;
+             var s = 55 * ModHelperDockButton.Scale(aspectRatio);
++            if (PlatformHelper.IsAndroid) s *= 2; // for fingers
+             startLayout.preferredHeight = startLayout.minHeight = startLayout.preferredWidth = startLayout.minWidth = s;
+         }
+ 
 diff --git a/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs b/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs
 index 375210b..12417a6 100644
 --- a/BloonsTD6 Mod Helper/Api/Helpers/FileDialogHelper.cs	
@@ -319,10 +339,47 @@ index 5bc890a..6875230 100644
          _ => throw new FormatException($"Invalid for audio extension {Path.GetExtension(filePath)}")
      };
 diff --git a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs
-index 5bb202b..92e0dd9 100644
+index 5bb202b..52b0a54 100644
 --- a/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs	
 +++ b/BloonsTD6 Mod Helper/Api/ModOptions/ModSettingHotkey.cs	
-@@ -138,9 +138,12 @@ public class ModSettingHotkey : ModSetting<string>
+@@ -17,6 +17,12 @@ public class ModSettingHotkey : ModSetting<string>
+     private readonly HotkeyModifier defaultModifier;
+     private HotkeysScreenField currentField;
+     internal HotKey hotKey;
++    private VirtualKey touch;
++
++    /// <summary>
++    /// The same hotkey as a button on the screen
++    /// </summary>
++    internal VirtualKey Touch => touch ??= new VirtualKey();
+ 
+     /// <inheritdoc />
+     public ModSettingHotkey() : base("-" + HotkeyModifier.None)
+@@ -74,17 +80,20 @@ public class ModSettingHotkey : ModSetting<string>
+     /// <summary>
+     /// Returns whether the Hotkey was pressed down on this frame
+     /// </summary>
+-    public bool JustPressed() => Modifier(Input.GetKey) && Input.GetKeyDown(hotKey.path.GetKeyCode());
++    public bool JustPressed() => touch != null && touch.JustPressed(Time.frameCount) ||
++                                 Modifier(Input.GetKey) && Input.GetKeyDown(hotKey.path.GetKeyCode());
+ 
+     /// <summary>
+     /// Returns whether the Hotkey is currently being pressed / held
+     /// </summary>
+-    public bool IsPressed() => Modifier(Input.GetKey) && Input.GetKey(hotKey.path.GetKeyCode());
++    public bool IsPressed() => touch != null && touch.IsPressed(Time.frameCount) ||
++                               Modifier(Input.GetKey) && Input.GetKey(hotKey.path.GetKeyCode());
+ 
+     /// <summary>
+     /// Returns whether the Hotkey just went from being pressed to not being pressed on this frame
+     /// </summary>
+-    public bool JustReleased() => Modifier(Input.GetKey) && Input.GetKeyUp(hotKey.path.GetKeyCode());
++    public bool JustReleased() => touch != null && touch.JustReleased(Time.frameCount) ||
++                                  Modifier(Input.GetKey) && Input.GetKeyUp(hotKey.path.GetKeyCode());
+ 
+     /// <inheritdoc />
+     internal override bool OnSave()
+@@ -138,9 +147,12 @@ public class ModSettingHotkey : ModSetting<string>
  
      internal void SyncTo(HotkeyButton hotkeyButton)
      {
@@ -351,6 +408,52 @@ index 74f9044..ade6b76 100644
                  {
                      FileDialogHelper.PrepareNativeDlls();
  
+diff --git a/BloonsTD6 Mod Helper/Api/ModOptions/VirtualKey.cs b/BloonsTD6 Mod Helper/Api/ModOptions/VirtualKey.cs
+new file mode 100644
+index 0000000..990532d
+--- /dev/null
++++ b/BloonsTD6 Mod Helper/Api/ModOptions/VirtualKey.cs	
+@@ -0,0 +1,40 @@
++namespace BTD_Mod_Helper.Api.ModOptions;
++
++/// <summary>
++/// A key that is pressed by a button on the screen. Changes count from the next frame on, so everything that asks during
++/// one frame gets the same answer, whether it runs before or after the button's own event.
++/// </summary>
++internal sealed class VirtualKey
++{
++    private int down = -1;
++    private int up = -1;
++
++    public bool Held { get; private set; }
++
++    public void Tap(int frame)
++    {
++        Held = false;
++        down = frame + 1;
++        up = frame + 2;
++    }
++
++    public void ToggleHold(int frame)
++    {
++        Held = !Held;
++        if (Held)
++        {
++            down = frame + 1;
++            up = int.MaxValue;
++        }
++        else
++        {
++            up = frame + 1;
++        }
++    }
++
++    public bool JustPressed(int frame) => frame == down && down < up;
++
++    public bool IsPressed(int frame) => down >= 0 && frame >= down && frame < up;
++
++    public bool JustReleased(int frame) => frame == up && down < up;
++}
 diff --git a/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs b/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs
 index 925413c..485636b 100644
 --- a/BloonsTD6 Mod Helper/Api/UI/ModWindow.cs	
@@ -1105,3 +1208,80 @@ index 6a21fb2..0f4e18b 100644
  
                                  PopupScreen.instance.SafelyQueue(s => s.ShowPopup(PopupScreen.Placement.menuCenter,
                                      LocalizationGenerated.Localize(), LocalizationGeneratedBody.Localize(),
+diff --git a/BloonsTD6 Mod Helper/UI/Modded/HotkeysWindow.cs b/BloonsTD6 Mod Helper/UI/Modded/HotkeysWindow.cs
+new file mode 100644
+index 0000000..f4b7eb0
+--- /dev/null
++++ b/BloonsTD6 Mod Helper/UI/Modded/HotkeysWindow.cs	
+@@ -0,0 +1,71 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using BTD_Mod_Helper.Api.Components;
++using BTD_Mod_Helper.Api.Enums;
++using BTD_Mod_Helper.Api.Helpers;
++using BTD_Mod_Helper.Api.ModOptions;
++using BTD_Mod_Helper.Api.Towers;
++using BTD_Mod_Helper.Api.UI;
++using UnityEngine;
++
++namespace BTD_Mod_Helper.UI.Modded;
++
++/// <summary>
++/// Lists the hotkeys of all mods as buttons, for devices without a keyboard
++/// </summary>
++internal class HotkeysWindow : ModWindow
++{
++    public override string DisplayName => "Hotkeys";
++    public override string Icon => VanillaSprites.SettingsIcon;
++    public override bool AllowMultiple => false;
++    public override int DefaultHeight => 1200;
++    public override bool DontAddToStartMenu => !PlatformHelper.IsAndroid || !Hotkeys().Any();
++
++    // Towers can be bought by touch, and Mod Helper's own hotkeys open desktop tools
++    private static IEnumerable<(BloonsMod mod, ModSettingHotkey hotkey)> Hotkeys()
++    {
++        var towers = ModTowerHelper.ModTowerCache.Values.Select(tower => tower.Hotkey).Where(key => key != null).ToHashSet();
++        return ModHelper.Mods.Where(mod => mod is not MelonMain)
++            .SelectMany(mod => mod.ModSettings.Values.OfType<ModSettingHotkey>().Select(hotkey => (mod, hotkey)))
++            .Where(entry => !towers.Contains(entry.hotkey));
++    }
++
++    public override void ModifyWindow(ModHelperWindow window)
++    {
++        var list = window.content.AddScrollPanel(new Info("Hotkeys", InfoPreset.FillParent), RectTransform.Axis.Vertical, null, 15, 15);
++
++        foreach (var group in Hotkeys().GroupBy(entry => entry.mod))
++        {
++            list.AddScrollContent(ModHelperText.Create(new Info("Mod", 1350, 70), group.Key.Info.Name, 55));
++            foreach (var (_, hotkey) in group)
++            {
++                list.AddScrollContent(CreateRow(hotkey));
++            }
++        }
++    }
++
++    private static ModHelperPanel CreateRow(ModSettingHotkey hotkey)
++    {
++        var row = ModHelperPanel.Create(new Info("Row", 1350, 150), null, RectTransform.Axis.Horizontal, 20);
++
++        ModHelperButton hold = null;
++        void ShowHold() => hold!.Image.SetSprite(hotkey.Touch.Held ? VanillaSprites.GreenBtnLong : VanillaSprites.RedBtnLong);
++
++        row.AddButton(new Info("Press", 1000, 150), VanillaSprites.BlueBtnLong, new Action(() =>
++        {
++            hotkey.Touch.Tap(Time.frameCount);
++            ShowHold();
++        })).AddText(new Info("Text", InfoPreset.FillParent), hotkey.displayName, 50);
++
++        hold = row.AddButton(new Info("Hold", 300, 150), VanillaSprites.RedBtnLong, new Action(() =>
++        {
++            hotkey.Touch.ToggleHold(Time.frameCount);
++            ShowHold();
++        }));
++        hold.AddText(new Info("Text", InfoPreset.FillParent), "Hold", 50);
++        ShowHold();
++
++        return row;
++    }
++}

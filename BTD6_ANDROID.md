@@ -29,16 +29,16 @@ classes; every one found its target in the desktop references. "LIKELY" and "PAR
 | Library | BTD Mod Helper 3.6.15 + `android.patch` | yes | PARTIAL | 157 | not possible without BTD6 | see `Compat/BTD-Mod-Helper/README.md` |
 | New tower | CardMonkey (de44a64) | yes | LIKELY | 0 | no | |
 | New upgrades | UltimateCrosspathing (ff0f451) | yes | LIKELY | 7 | no | |
-| New upgrades | PathsPlusPlus (3f627e7) | yes | LIKELY | 37 | no | one keyboard shortcut |
+| New upgrades | PathsPlusPlus (3f627e7) | yes | LIKELY | 37 | no | its shortcuts are in the Hotkeys window |
 | Gameplay change | AbilityChoice (62d6d44) | yes | LIKELY | 70 | no | abilities are switched by right-clicking an upgrade, so this may not be reachable by touch |
 | Shop | BuffsInShop (9fc63b6) | yes | LIKELY | 8 | no | |
-| Quality of life | FasterForward (41d1b98) | yes | LIKELY | 1 | no | speed keys need a keyboard |
+| Quality of life | FasterForward (41d1b98) | yes | LIKELY | 1 | no | speed keys are in the Hotkeys window |
 | Quality of life | BetterAutoStart (9ab0883) | yes | LIKELY | 3 | no | |
 | Quality of life | RetryAnywhere (d6d4a1b) | yes | LIKELY | 4 | no | |
-| Quality of life | UsefulUtilities (505430f) | yes | LIKELY | 57 | no | its hotkey features need a keyboard |
+| Quality of life | UsefulUtilities (505430f) | yes | LIKELY | 57 | no | `ModSettingHotkey` features through the Hotkeys window; those that read Shift, Ctrl or right-click directly still need a keyboard or mouse |
 | Quality of life | TimeMachine (c94a939) | yes | PARTIAL | 13 | no | "open folder" button cannot start a program |
-| Quality of life | CopyPasteTowers (2a29416) | yes | LIKELY | 4 | no | main use is by hotkey |
-| Quality of life | AutoNudge (ea4bf6e) | yes | LIKELY | 0 | no | only useful with a keyboard |
+| Quality of life | CopyPasteTowers (2a29416) | yes | LIKELY | 4 | no | through the Hotkeys window |
+| Quality of life | AutoNudge (ea4bf6e) | yes | LIKELY | 0 | no | through the Hotkeys window |
 
 Mods that unlock purchases, edit profiles or give currency are out of scope and stay on Mod Helper's own ban list.
 
@@ -47,7 +47,7 @@ Mods that unlock purchases, edit profiles or give currency are out of scope and 
 | Unsupported | Root cause |
 |---|---|
 | Steam features (embedded browser, Steam patches) | The Android game contains no Steam library |
-| Keyboard and right-click input | There is no keyboard or second mouse button, and no on-screen replacement exists yet. Whether a two-finger touch counts as a right click is untested |
+| Right-click, and keys that a mod reads directly | Mod Helper's own hotkeys (`ModSettingHotkey`) have on-screen buttons in the port; its looks and size are untested. Other keys and the second mouse button have no replacement. Whether a two-finger touch counts as a right click is untested |
 | Windows libraries inside mods, kernel32/user32 calls, registry, WinForms, `System.Drawing` | No such library or API on Android. The call throws `DllNotFoundException` or `PlatformNotSupportedException`; the game keeps running if the mod catches it |
 | Starting programs, opening folders | Android apps cannot start other programs this way |
 | `\` in paths | An ordinary character on Android, so files get odd names in the wrong folder |
@@ -57,9 +57,12 @@ Mods that unlock purchases, edit profiles or give currency are out of scope and 
 
 ## Open questions that need BTD6 itself
 
-1. Does the loader start in it (Unity version, any protection)? If a protection stops it, the work ends there; it
+1. Does the loader start in it (Unity version, any protection)? Mod Helper's `messages.json` implies that desktop 58.2 uses Unity
+   6000.0.58 or later. Generation was tried with Unity 2021.3, 6000.3 and 6000.4, the running loader only with 6000.4. If a protection stops it, the work ends there; it
    will not be worked around.
-2. Does assembly generation fit in a device's memory for a game of this size? Only NeonDrop, a small game, was measured.
+2. Does assembly generation fit in a device's memory? Measured on a computer: 1.0 GB for 85,000 methods, 1.9 GB for 139,000 and
+   166,000. The desktop references of BTD6 have 389,000 in 34 of its assemblies, so several GB is a reasonable guess, and
+   Android may close the game for it. `tools/pregenerate/run.sh` does this step on a computer instead.
 3. Which classes differ from desktop? `tools/mod-compat/run.sh --refs <generated Il2CppAssemblies> Btd6ModHelper.dll <mods>`
    answers this in seconds.
 
@@ -70,7 +73,7 @@ account**. A modified game may break its terms of service, and the account in us
 
 1. Back up anything you care about; use a profile without real progress, and stay out of co-op, races, bosses and events.
 2. Start with `LemonDiagnostics.dll` alone. Its report is `UserData/LemonDiagnostics/report.txt`; every probe should be OK.
-3. Keep `MelonLoader/Il2CppAssemblies` from the device. Scan with it, then build the port with
+3. Take the assemblies from `tools/pregenerate/run.sh` (possible before the first start) or from the device. Scan with it, then build the port with
    `Compat/BTD-Mod-Helper/build.sh --game-assemblies`.
 4. Add Mod Helper alone, then CardMonkey, then one mod at a time.
 

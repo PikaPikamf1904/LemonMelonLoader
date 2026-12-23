@@ -20,6 +20,9 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         internal static string GameAssemblyPath = null;
         internal static string ManagedPath = null;
 
+        // tools/pregenerate runs this generator on a computer, where there is no Android asset manager.
+        internal static Func<byte[]> ReadMetadata = () => APKAssetManager.GetAssetBytes("bin/Data/Managed/Metadata/global-metadata.dat");
+
         internal static HttpClient webClient = null;
 
         internal static ExecutablePackage cpp2il = null;

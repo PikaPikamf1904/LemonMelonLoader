@@ -238,6 +238,16 @@ namespace MelonLoader
             MelonEnvironment.PrintEnvironment();
         }
         
+        /// <summary>The app goes to the background: saves what would otherwise wait for a quit that may never come.</summary>
+        internal static void Pause()
+        {
+            if (MelonUtils.CurrentPlatform != MelonPlatformAttribute.CompatiblePlatforms.ANDROID || MelonLaunchOptions.Core.NoSaveOnPause)
+                return;
+            try { MelonPreferences.Save(); }
+            catch (Exception ex) { MelonLogger.Error($"Could not save preferences in the background: {ex}"); }
+            MelonLogger.Flush();
+        }
+
         internal static void Quit()
         {
             MelonDebug.Msg("[ML Core] Received Quit Request! Shutting down...");

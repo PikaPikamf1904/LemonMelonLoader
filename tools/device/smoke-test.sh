@@ -102,5 +102,11 @@ case $? in 0) has "Writing assemblies" && bad "the second launch prepared the ga
 if [ $failed = 0 ]; then echo ">>> On the device: press PLAY and play for 30 seconds."; else echo ">>> On the device: press PLAY and play for 30 seconds, if the game is open."; fi
 "$WAIT" 35
 [ -n "$(sh_ "pidof $PKG")" ] && ok "still running after playing" || bad "the game closed by itself while playing"
+echo "Leaving the game and returning to it."
+game="$(sh_ "pidof $PKG")"; saved() { read_log; grep -cF "Preferences Saved!" "$OUT/log.txt"; }; before="$(saved)"
+sh_ "input keyevent KEYCODE_HOME" >/dev/null; "$WAIT" 6
+[ "$(saved)" -gt "$before" ] && ok "mod settings are saved when you leave the game" || bad "mod settings are not saved when you leave the game"
+sh_ "am start -n $PKG/com.unity3d.player.UnityPlayerGameActivity" >/dev/null; "$WAIT" 10
+[ -n "$game" ] && [ "$(sh_ "pidof $PKG")" = "$game" ] && ok "the game goes on after you return" || bad "the game closed while it was in the background"
 [ -z "$(sh_ "ls $DATA/MelonLoader/native-crash.log")" ] && ok "no crash file" || bad "a crash file exists"
 finish

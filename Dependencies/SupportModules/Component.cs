@@ -190,6 +190,15 @@ namespace MelonLoader.Support
             Main.Interface.Quit();
         }
 
+        // Android may end an app in the background at any time, without OnApplicationQuit.
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused || ((Main.component != null) && (Main.component != this)))
+                return;
+
+            Core.Pause();
+        }
+
         void OnApplicationDefiniteQuit()
         {
             Main.Interface.DefiniteQuit();

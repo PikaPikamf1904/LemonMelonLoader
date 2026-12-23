@@ -55,7 +55,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator.Packages
             Logger.ErrorLog += (l, s) => Core.Logger.Error($"[{s}] {l.TrimEnd('\n')}");
             Logger.VerboseLog += (l, s) => Core.Logger.Msg($"[{s}] {l.TrimEnd('\n')}");
 
-            byte[] mdData = APKAssetManager.GetAssetBytes("bin/Data/Managed/Metadata/global-metadata.dat");
+            byte[] mdData = Core.ReadMetadata();
             string mdPath = Path.Combine(Core.BasePath, "global-metadata.dat");
             File.WriteAllBytes(mdPath, mdData);
 

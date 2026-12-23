@@ -84,6 +84,19 @@ Test("each optional patch names exactly the hooks it calls", () =>
     }
     if (patches < 29) throw new Exception($"only {patches} optional patches");
 });
+Test("a tap on the screen looks like one key press to every mod", () =>
+{
+    var type = T("Api.ModOptions.VirtualKey"); var key = Activator.CreateInstance(type)!;
+    bool Ask(string what, int frame) => (bool) type.GetMethod(what)!.Invoke(key, [frame])!;
+    string State(int frame) => string.Join("", new[] { "JustPressed", "IsPressed", "JustReleased" }.Select(what => Ask(what, frame) ? what[4] == 'P' ? "D" : what[4] == 'R' ? "U" : "H" : "-"));
+    void Do(string what, int frame) => type.GetMethod(what)!.Invoke(key, [frame]);
+    void Expect(int from, params string[] states) { for (int i = 0; i < states.Length; i++) if (State(from + i) != states[i]) throw new Exception($"frame {from + i}: {State(from + i)}, not {states[i]}"); }
+    Expect(0, "---", "---"); // never touched
+    Do("Tap", 10); Expect(10, "---", "DH-", "--U", "---"); // nothing changes in the frame of the tap itself
+    Do("ToggleHold", 20); Expect(20, "---", "DH-", "-H-", "-H-"); Do("ToggleHold", 23); Expect(23, "-H-", "--U", "---");
+    Do("ToggleHold", 30); Do("ToggleHold", 30); Expect(30, "---", "---", "---"); // on and off in one frame
+    Do("ToggleHold", 40); Do("Tap", 45); Expect(46, "DH-", "--U", "---"); Equal(false, type.GetProperty("Held")!.GetValue(key));
+});
 return failed == 0 ? 0 : 1;
 
 static MemoryStream Deflate(byte[] data)

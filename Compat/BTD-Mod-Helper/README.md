@@ -36,6 +36,7 @@ with an equivalent one.
 | FLAC, WMA, AAC, M4A | Windows Media Foundation | Refused with a message; use WAV, OGG or MP3 |
 | Console | kernel32 calls | Skipped |
 | Steam patches | The Android game has no Steam library | Missing Steam types are tolerated |
+| Hotkeys, including those of other mods | There is no keyboard | "Hotkeys" in the in-game start menu: a Press and a Hold button for each. The start button is twice as large |
 | Self-update | Would replace this port with the Windows build | Turned off, and refused if chosen by hand |
 
 The checks against modified multiplayer clients, the banned-mods list and the banned-modders list are upstream's and
@@ -45,7 +46,7 @@ untouched.
 
 | Feature | Root cause |
 |---|---|
-| Hotkeys, including those of other mods | They read a keyboard; there is no on-screen replacement. A connected keyboard is untested |
+| Keys that a mod reads directly instead of through `ModSettingHotkey` | They read a keyboard. A connected keyboard is untested |
 | Right-click menus, dragging Mod Helper windows by mouse | They read mouse buttons. Unity turns touches into mouse input, but whether a two-finger touch works as a right click here is untested |
 | Quick Edit | Opens a desktop text editor; the text comes back unchanged, with a warning |
 | Creating and building mods in the game | Needs the .NET SDK and an IDE |
