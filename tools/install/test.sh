@@ -18,7 +18,7 @@ new_device() { rm -rf "$FAKE"; mkdir -p "$FAKE/sdcard" "$FAKE/apks"; }
 run() { "$K/app/Installer" "$1" --game com.mycompany.neondrop --yes ${OFFLINE---offline} > "$T/out.txt" 2>&1; }
 D="$FAKE/sdcard/MelonLoader/com.mycompany.neondrop"
 . tools/apk/apksig.sh; mkdir -p "$T/apksig"; javac -cp "$JAR" -d "$T/apksig" tools/apk/Verify.java 2>/dev/null
-signed() { java -cp "$JAR:$T/apksig" Verify "$1" 2>/dev/null; }
+signed() { java -cp "$JAR:$T/apksig" Verify "$1" 28 2>/dev/null; } # Android 9, the oldest the installer accepts
 
 new_device; run install; check "no game: says so" '[ $? = 1 ]; grep -q "no game found" "$T/out.txt"'
 cp "$GAME" "$K/game/"

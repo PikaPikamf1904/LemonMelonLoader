@@ -5,7 +5,10 @@ import java.security.cert.X509Certificate;
 
 public class Verify {
   public static void main(String[] a) throws Exception {
-    ApkVerifier.Result r = new ApkVerifier.Builder(new File(a[0])).build().verify();
+    ApkVerifier.Builder verifier = new ApkVerifier.Builder(new File(a[0]));
+    // Second argument: lowest Android API level to check for, when the file does not name one (split APKs).
+    if (a.length > 1) verifier.setMinCheckedPlatformVersion(Integer.parseInt(a[1]));
+    ApkVerifier.Result r = verifier.build().verify();
     System.out.println("verified=" + r.isVerified());
     System.out.println("v1=" + r.isVerifiedUsingV1Scheme() + " v2=" + r.isVerifiedUsingV2Scheme() + " v3=" + r.isVerifiedUsingV3Scheme());
     for (ApkVerifier.IssueWithParams e : r.getErrors()) System.out.println("ERROR " + e);
