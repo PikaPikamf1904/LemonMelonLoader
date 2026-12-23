@@ -13,6 +13,11 @@ pub const EXIT_TRACE_FILE: &str = "previous-exit-trace.bin";
 pub const LOGCAT_FILE: &str = "previous-logcat.txt";
 pub const PREVIOUS_BOOTSTRAP_LOG: &str = "Previous-Bootstrap.log";
 
+/// Folder next to `MelonLoader`, with one text file per crash. The other files are replaced at every launch.
+pub const REPORTS_DIR: &str = "CrashReports";
+const KEEP_REPORTS: usize = 10;
+const REPORT_PART_LIMIT: u64 = 1 << 20;
+
 pub fn crash_report_enabled(args: &[String]) -> bool {
     !args.iter().any(|a| a == NO_CRASH_REPORT_ARG)
 }
@@ -155,6 +160,52 @@ pub fn exit_reason_name(reason: i32) -> &'static str {
         16 => "PACKAGE_UPDATED",
         _ => "?",
     }
+}
+
+/// Whether an Android exit record (ApplicationExitInfo) describes a failure and not an app closed by the user, an
+/// update, or the system reclaiming memory from an app in the background.
+pub fn is_failure(reason: i32, status: i32, importance: i32) -> bool {
+    const IMPORTANCE_FOREGROUND_SERVICE: i32 = 125;
+    match reason {
+        1 => status != 0,
+        2 | 3 | 9 => importance <= IMPORTANCE_FOREGROUND_SERVICE,
+        4..=7 => true,
+        _ => false,
+    }
+}
+
+/// Joins what is known about the crashed run into one file that can be shared from the device. Must run before the
+/// loader starts to write a new Latest.log. Each part is limited to its end; the oldest reports are deleted.
+pub fn write_report(base: &std::path::Path, stamp: &str) -> std::io::Result<std::path::PathBuf> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let folder = base.join(REPORTS_DIR);
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(format!("crash-{stamp}.txt"));
+    let mut out = std::fs::File::create(&path)?;
+    writeln!(out, "LemonLoader crash report, written {stamp} at the launch after the crash.")?;
+    for name in [EXIT_INFO_LOG, PREVIOUS_CRASH_LOG, PREVIOUS_BOOTSTRAP_LOG, "Latest.log"] {
+        writeln!(out, "\n===== {name} =====")?;
+        let Ok(mut part) = std::fs::File::open(base.join("MelonLoader").join(name)) else {
+            writeln!(out, "(not there)")?;
+            continue;
+        };
+        let length = part.metadata()?.len();
+        if length > REPORT_PART_LIMIT {
+            part.seek(SeekFrom::Start(length - REPORT_PART_LIMIT))?;
+            writeln!(out, "(only the end)")?;
+        }
+        std::io::copy(&mut part.take(REPORT_PART_LIMIT), &mut out)?;
+    }
+    let mut reports: Vec<_> = std::fs::read_dir(&folder)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt")))
+        .collect();
+    reports.sort();
+    for old in reports.iter().rev().skip(KEEP_REPORTS) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(path)
 }
 
 /// Plausible frame pointer for an AArch64 frame-record walk: 16-byte aligned, above the previous one, and within
@@ -316,6 +367,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&prev).unwrap(), "run 1");
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failures_are_told_from_normal_exits() {
+        for (reason, status, importance) in [(5, 11, 400), (4, 0, 100), (6, 0, 100), (1, 255, 100), (3, 0, 100), (2, 9, 100)] {
+            assert!(is_failure(reason, status, importance), "{reason}");
+        }
+        for (reason, status, importance) in [(1, 0, 100), (3, 0, 400), (2, 9, 400), (10, 0, 100), (11, 0, 100), (16, 0, 100)] {
+            assert!(!is_failure(reason, status, importance), "{reason}");
+        }
+    }
+
+    #[test]
+    fn report_joins_the_crashed_run_and_keeps_ten() {
+        let base = std::env::temp_dir().join(format!("crash_format_report_{}", std::process::id()));
+        let logs = base.join("MelonLoader");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join(EXIT_INFO_LOG), "exit reason").unwrap();
+        std::fs::write(logs.join("Latest.log"), [vec![b'x'; REPORT_PART_LIMIT as usize + 5], b"last line".to_vec()].concat()).unwrap();
+        for i in 10..22 {
+            write_report(&base, &format!("20260101-0000{i}")).unwrap();
+        }
+        let mut names: Vec<_> = std::fs::read_dir(base.join(REPORTS_DIR)).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names.len(), 10);
+        assert_eq!(names[0], "crash-20260101-000012.txt");
+        let text = std::fs::read_to_string(base.join(REPORTS_DIR).join(&names[9])).unwrap();
+        assert!(text.contains("exit reason") && text.contains("(not there)") && text.contains("(only the end)") && text.ends_with("last line"));
+        assert!(text.len() < REPORT_PART_LIMIT as usize + 2000);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

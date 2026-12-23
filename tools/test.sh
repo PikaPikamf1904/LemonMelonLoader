@@ -22,6 +22,7 @@ tools/perf/test-compare-sessions.sh
 tools/perf/test-emulator-metrics.sh
 tools/perf/test-compare-apks.sh
 tools/mod-compat/test.sh
+tools/install/test.sh
 make -C Runtime/tests/signal-model test
 Runtime/tests/runtime-contract/test.sh
 Runtime/tests/mono-harmony/run.sh

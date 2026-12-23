@@ -120,6 +120,8 @@ Phase 3 (packaging and validation; uncommitted until the commit below):
     cross-references (35, 36), asset reading, hashing and JNI fixes (38-40), regression tests for component registration (32).
 22. Compatibility work without BTD6, host only: on-screen hotkeys in the Mod Helper port, preferences saved in the background (27),
     `tools/pregenerate` (42; tried with Unity 2021.3, 6000.3, 6000.4), leave-and-return step in the smoke test.
+23. One-step installer for Windows (`tools/install`), tested with NeonDrop as one APK and split, a stand-in for the device, and
+    under Wine; never on a real device. The loader writes one shareable file per crash (`CrashReports/`).
 
 ## Open blockers
 

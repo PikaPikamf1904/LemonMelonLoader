@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Uses LemonLoader's MelonLoaderInstaller (GPL-3.0, fetched at a pinned commit by tools/install/build.sh, never
+       committed here) through its public API. The built program is therefore distributed under the GPL-3.0. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Installer</AssemblyName>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(InstallerDir)/Core/MelonLoader.Installer.Core.csproj" />
+  </ItemGroup>
+</Project>

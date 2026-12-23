@@ -68,6 +68,10 @@ Mods that unlock purchases, edit profiles or give currency are out of scope and 
 
 ## Testing it, when an authorized environment exists
 
+**The short way:** `tools/install/build.sh PACKAGE` makes a folder with `install.cmd`. It prepares the game on the computer, checks the
+mods against it, installs, starts, and saves the logs after a crash. If the game does not start, it tries Mod Helper alone,
+then no mods, so that one run shows which of them is the cause. The steps below are the same by hand.
+
 You need a copy of the game you are allowed to test, and a device or profile that is **not signed in to your main
 account**. A modified game may break its terms of service, and the account in use can be flagged; ask Ninja Kiwi if unsure.
 

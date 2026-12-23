@@ -86,6 +86,8 @@ try
         return Stop("the generator does not accept its own result; the device would generate again");
     foreach (string leftover in new[] { "Cpp2IL", "Il2CppInterop" })
         if (Directory.Exists(Path.Combine(generator, leftover))) Directory.Delete(Path.Combine(generator, leftover), true);
+    // Windows does not delete open files.
+    foreach (var stream in L("MelonLogger").GetFields(Any).Where(f => f.IsStatic).Select(f => f.GetValue(null)).OfType<IDisposable>().OrderBy(s => s is Stream)) stream.Dispose(); // writers first
     Directory.Delete(Path.Combine(root, "UserData"), true);
     foreach (string log in new[] { "Latest.log", "Logs" }) // this run's, not the device's
         if (Directory.Exists(Path.Combine(melon, log))) Directory.Delete(Path.Combine(melon, log), true); else File.Delete(Path.Combine(melon, log));

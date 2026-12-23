@@ -13,6 +13,9 @@
 //!   system's trace of it (`previous-exit-trace.bin`, the tombstone protobuf for a native crash on Android 12+), and
 //!   `logcat -d` (the app may read its own log lines, which include the "Fatal signal" line and Mono's messages).
 //!
+//! * After a failure, all of this and the crashed run's logs are also joined into `<BASE_DIR>/CrashReports/crash-*.txt`,
+//!   one file to share from the device.
+//!
 //! `--melonloader.nocrashreport` turns off the reporter and the dumps; checkpoints are always written.
 
 use std::{
@@ -87,19 +90,24 @@ static mut MAPS_LINE: [u8; 512] = [0; 512];
 
 static mut FRAMES: [Frame; MAX_FRAMES + 2] = [EMPTY_FRAME; MAX_FRAMES + 2];
 
-/// Installs the reporter once per process. Keeps the previous run's report as native-crash.previous.log.
-pub fn install_signal_reporter(dir: &Path) {
+/// Installs the reporter once per process. Keeps the previous run's report as native-crash.previous.log and returns
+/// whether that run left one; an older one is removed, so that it is not taken for the previous run's.
+pub fn install_signal_reporter(dir: &Path) -> bool {
     if INSTALLED.swap(true, Ordering::SeqCst) {
-        return;
+        return false;
     }
     let path = dir.join(fmt::CRASH_LOG);
-    let _ = fmt::rotate(&path, &dir.join(fmt::PREVIOUS_CRASH_LOG));
+    let previous = dir.join(fmt::PREVIOUS_CRASH_LOG);
+    let crashed = fmt::rotate(&path, &previous).unwrap_or(false);
+    if !crashed {
+        let _ = std::fs::remove_file(&previous);
+    }
     let bytes = path.as_os_str().as_encoded_bytes();
     unsafe {
         let dst = &mut *addr_of_mut!(CRASH_PATH);
         if bytes.len() >= dst.len() {
             log!("[CrashReport] path too long, reporter not installed");
-            return;
+            return crashed;
         }
         dst[..bytes.len()].copy_from_slice(bytes);
         dst[bytes.len()] = 0;
@@ -118,6 +126,7 @@ pub fn install_signal_reporter(dir: &Path) {
         }
         log!("[CrashReport] fatal-signal reporter installed for {installed} signals -> {}", path.display());
     }
+    crashed
 }
 
 extern "C" fn handler(sig: c_int, info: *mut libc::siginfo_t, ctx: *mut c_void) {
@@ -280,7 +289,8 @@ unsafe fn resolve_frames(frames: &mut [Frame]) {
 
 /// Writes why the previous process of this app ended (Android 11+) to previous-exit-info.txt, and the system's trace
 /// for a native crash or ANR to previous-exit-trace.bin. Never fails the launch; problems are written to the file.
-pub fn dump_previous_exit_info(env: &mut JNIEnv, dir: &Path) {
+/// Returns whether the previous process ended by a failure.
+pub fn dump_previous_exit_info(env: &mut JNIEnv, dir: &Path) -> bool {
     let out_path = dir.join(fmt::EXIT_INFO_LOG);
     let trace_path = dir.join(fmt::EXIT_TRACE_FILE);
     let _ = std::fs::remove_file(&trace_path);
@@ -292,20 +302,36 @@ pub fn dump_previous_exit_info(env: &mut JNIEnv, dir: &Path) {
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
-    if let Err(e) = result {
+    let failed = result.unwrap_or_else(|e| {
         lines.push(format!("Could not read ApplicationExitInfo: {e}"));
-    }
+        false
+    });
     let summary = lines.get(2).cloned().unwrap_or_default();
     let _ = std::fs::write(&out_path, lines.join("\n") + "\n");
     log!("[CrashReport] previous exit: {} -> {}", if summary.is_empty() { "(none)" } else { &summary }, out_path.display());
+    failed
 }
 
-fn exit_info_lines(env: &mut JNIEnv, trace_path: &PathBuf, lines: &mut Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+/// Writes CrashReports/crash-*.txt for the previous run. Returns its path, for the system log to be added.
+pub fn share_report(base: &Path) -> Option<PathBuf> {
+    match fmt::write_report(base, &chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()) {
+        Ok(path) => {
+            log!("[CrashReport] the previous run failed; report to share: {}", path.display());
+            Some(path)
+        }
+        Err(e) => {
+            log!("[CrashReport] could not write the report: {e}");
+            None
+        }
+    }
+}
+
+fn exit_info_lines(env: &mut JNIEnv, trace_path: &PathBuf, lines: &mut Vec<String>) -> Result<bool, Box<dyn std::error::Error>> {
     let version = env.find_class("android/os/Build$VERSION")?;
     let sdk = env.get_static_field(&version, "SDK_INT", "I")?.i()?;
     if sdk < 30 {
         lines.push(format!("Not available: Android API {sdk} (ApplicationExitInfo needs API 30, Android 11)."));
-        return Ok(());
+        return Ok(false);
     }
 
     let unity = env.find_class("com/unity3d/player/UnityPlayer")?;
@@ -324,14 +350,19 @@ fn exit_info_lines(env: &mut JNIEnv, trace_path: &PathBuf, lines: &mut Vec<Strin
     let size = env.call_method(&list, "size", "()I", &[])?.i()?;
     if size == 0 {
         lines.push("No earlier process recorded (first launch since install, or the record was cleared).".into());
-        return Ok(());
+        return Ok(false);
     }
 
+    let mut failed = false;
     for i in 0..size {
         let info = env.call_method(&list, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?.l()?;
         let reason = env.call_method(&info, "getReason", "()I", &[])?.i()?;
         let status = env.call_method(&info, "getStatus", "()I", &[])?.i()?;
         let pid = env.call_method(&info, "getPid", "()I", &[])?.i()?;
+        if i == 0 {
+            let importance = env.call_method(&info, "getImportance", "()I", &[])?.i()?;
+            failed = fmt::is_failure(reason, status, importance);
+        }
         let millis = env.call_method(&info, "getTimestamp", "()J", &[])?.j()?;
         let when = chrono::DateTime::from_timestamp_millis(millis)
             .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S%.3f").to_string())
@@ -359,7 +390,7 @@ fn exit_info_lines(env: &mut JNIEnv, trace_path: &PathBuf, lines: &mut Vec<Strin
             }
         }
     }
-    Ok(())
+    Ok(failed)
 }
 
 fn read_trace(env: &mut JNIEnv, info: &JObject) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
@@ -384,7 +415,8 @@ fn read_trace(env: &mut JNIEnv, info: &JObject) -> Result<Option<Vec<u8>>, Box<d
 
 /// Saves `logcat -d` to previous-logcat.txt on a background thread. Apps may read their own log lines, so this holds
 /// the previous process's lines that are still in the buffer (libc's "Fatal signal" line, Mono and Unity messages).
-pub fn dump_logcat_async(dir: &Path) {
+/// They are also added to `report`, if there is one.
+pub fn dump_logcat_async(dir: &Path, report: Option<PathBuf>) {
     let path = dir.join(fmt::LOGCAT_FILE);
     std::thread::spawn(move || {
         let result = std::process::Command::new("logcat").args(["-d", "-v", "threadtime", "-t", "5000"]).output();
@@ -400,6 +432,10 @@ pub fn dump_logcat_async(dir: &Path) {
             Err(e) => format!("could not run logcat: {e}\n").into_bytes(),
         };
         if let Ok(mut f) = std::fs::File::create(&path) {
+            let _ = f.write_all(&text);
+        }
+        if let Some(mut f) = report.and_then(|r| std::fs::OpenOptions::new().append(true).open(r).ok()) {
+            let _ = f.write_all(b"\n===== system log of the game =====\n");
             let _ = f.write_all(&text);
         }
     });

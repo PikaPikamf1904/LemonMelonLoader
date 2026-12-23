@@ -75,9 +75,10 @@ pub extern "system" fn JNI_OnLoad(vm: JavaVM, _: *mut c_void) -> jint {
     let args: Vec<String> = crate::melonenv::args();
     if crate::utils::crash_format::crash_report_enabled(&args) {
         let dir = paths::BASE_DIR.clone().join("MelonLoader");
-        crate::utils::crash_capture::install_signal_reporter(&dir);
-        crate::utils::crash_capture::dump_previous_exit_info(&mut env, &dir);
-        crate::utils::crash_capture::dump_logcat_async(&dir);
+        let crashed = crate::utils::crash_capture::install_signal_reporter(&dir);
+        let failed = crate::utils::crash_capture::dump_previous_exit_info(&mut env, &dir);
+        let report = if crashed || failed { crate::utils::crash_capture::share_report(&paths::BASE_DIR) } else { None };
+        crate::utils::crash_capture::dump_logcat_async(&dir, report);
     } else {
         log!("[CrashReport] disabled by {}", crate::utils::crash_format::NO_CRASH_REPORT_ARG);
     }

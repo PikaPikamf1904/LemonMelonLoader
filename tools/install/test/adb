@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Stand-in for adb. FAKE is a folder that plays the device: sdcard/, original (the unmodified game is installed),
+# ours (our copy is installed), crash-with (the game crashes while this mod is in Mods; "loader": always).
+[ "${1:-}" != -s ] || shift 2
+echo "$*" >> "$FAKE/calls"
+G=com.mycompany.neondrop; D="$FAKE/sdcard/MelonLoader/$G"; real() { echo "$FAKE${1//\"/}"; }
+case "$1" in
+  start-server) ;;
+  devices) printf 'List of devices attached\nFAKE1\tdevice\n' ;;
+  get-state) echo device ;;
+  install | install-multiple)
+    [ ! -e "$FAKE/original" ] || { echo "INSTALL_FAILED_UPDATE_INCOMPATIBLE"; exit 1; }
+    touch "$FAKE/ours"; shift 2; printf '%s\n' "$@" > "$FAKE/installed"; echo Success ;;
+  push) t="$(real "$3")"; mkdir -p "$t"; cp -r "$2" "$t" ;;
+  pull) case "$2" in /data/app/*) cp "$FAKE/apks/$(basename "$2")" "$3" ;; *) [ -e "$(real "$2")" ] && cp -r "$(real "$2")" "$3" ;; esac ;;
+  logcat) echo "log line of the game" ;;
+  shell) c="$2"; case "$c" in
+    "getprop ro.product.cpu.abilist") echo arm64-v8a ;;
+    "getprop ro.build.version.sdk") echo 34 ;;
+    getprop*) echo test ;;
+    "getconf PAGE_SIZE") echo 4096 ;;
+    "pm path"*) if [ -e "$FAKE/original" ]; then for f in "$FAKE"/apks/*.apk; do echo "package:/data/app/x/$(basename "$f")"; done; elif [ -e "$FAKE/ours" ]; then echo package:/data/app/x/base.apk; fi ;;
+    run-as*) [ -e "$FAKE/ours" ] && echo yes || echo "run-as: package not debuggable" ;;
+    "pm list"*) echo "package:$G uid:10123" ;;
+    *monkey*) rm -f "$D/MelonLoader/Latest.log"; mkdir -p "$D/MelonLoader"; bad="$(cat "$FAKE/crash-with" 2>/dev/null)"
+      if [ "$bad" = loader ] || { [ -n "$bad" ] && [ -e "$D/Mods/$bad" ]; }; then echo starting > "$D/MelonLoader/Latest.log"; rm -f "$FAKE/running"
+      else echo "[Startup] first Update reached" > "$D/MelonLoader/Latest.log"; touch "$FAKE/running"; fi ;;
+    pidof*) [ ! -e "$FAKE/running" ] || echo 4242 ;;
+    dumpsys*exit-info*) echo "ApplicationExitInfo #0: reason=5 (APP CRASH(NATIVE))" ;;
+    dumpsys*) echo versionName=1 ;;
+    head*) echo "MemTotal: 1 kB" ;;
+    ls* | "am force-stop"* | "mkdir -p"* | grep*) bash -c "am() { :; }; $(sed "s|/sdcard|$FAKE/sdcard|g" <<<"$c")" 2>&1 ;;
+    *) ;;
+  esac ;;
+esac

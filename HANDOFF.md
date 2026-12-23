@@ -55,7 +55,7 @@ NeonDrop gameplay; the "awaiting tablet confirmation" notes below are older, and
 - Compile references used so far: a clone of `doombubbles/btd6-ci-dependencies` (desktop, no licence file). Keep it outside
   the repository. The real answer needs the assemblies generated on a device from an authorized copy.
 - Next, once such a copy exists: LemonDiagnostics alone, scan with the generated assemblies, port, CardMonkey, others.
-- With such a copy, start on a computer: `tools/pregenerate/run.sh OUT APK...`, then scan the mods against OUT.
+- With such a copy: `tools/install/` (one step). The owner does not want further NeonDrop runs.
 - Next without it: a touch replacement for right-click; asking Mod Helper's maintainers whether they want the portable changes.
 
 ## First tablet run: framework resolution (fixed on the host, awaiting device confirmation)
